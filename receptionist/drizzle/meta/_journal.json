@@ -1,0 +1,13 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1797614737734,
+      "tag": "0000_long_lockheed",
+      "breakpoints": true
+    }
+  ]
+}
