@@ -93,4 +93,19 @@ describe('bookings', () => {
     expect((await saveOwnerNotes(db, s.biz.id, b.id, '  Prefers tea  ')).ownerNotes).toBe('Prefers tea');
     await expect(saveOwnerNotes(db, other.biz.id, b.id, 'x')).rejects.toBeInstanceOf(NotFoundError);
   });
+
+  it('findSlots for the owner ignores minimum notice', async () => {
+    const { db, s } = await setup();
+    const q = { serviceId: s.cut.id, from: at('00:00', '2027-01-04'), to: at('00:00', '2027-01-05'), now, limit: 0 };
+    expect((await findSlots(db, s.biz.id, q))[0].start.toISOString().slice(11, 16)).toBe('10:00');
+    expect((await findSlots(db, s.biz.id, { ...q, actor: 'owner' }))[0].start.toISOString().slice(11, 16)).toBe('09:00');
+  });
+
+  it('findSlots can ignore the booking being moved', async () => {
+    const { db, s, base } = await setup();
+    const b = await createBooking(db, s.biz.id, { ...base, startsAt: at('10:00'), source: 'ai', actor: 'ai' });
+    const q = { serviceId: s.cut.id, from: at('10:00'), to: at('10:30'), now, limit: 0 };
+    expect(await findSlots(db, s.biz.id, q)).toHaveLength(0);
+    expect((await findSlots(db, s.biz.id, { ...q, excludeBookingId: b.id })).map((x) => x.start.toISOString().slice(11, 16))).toEqual(['10:00', '10:15']);
+  });
 });

@@ -10,9 +10,11 @@ const MIN = 60_000;
 
 export async function findSlots(
   db: Db, businessId: string,
-  q: { serviceId: string; from: Date; to: Date; staffId?: string; limit?: number; now?: Date },
+  q: { serviceId: string; from: Date; to: Date; staffId?: string; limit?: number; now?: Date; actor?: Actor; excludeBookingId?: string },
 ): Promise<Slot[]> {
-  const input = await loadAvailabilityInput(db, businessId, q.serviceId, q.now ?? new Date());
+  const loaded = await loadAvailabilityInput(db, businessId, q.serviceId, q.now ?? new Date(), { excludeBookingId: q.excludeBookingId });
+  // The owner may book at short notice or far ahead; the AI follows the business's rules. limit 0 = no limit.
+  const input = q.actor === 'owner' ? { ...loaded, minNoticeMinutes: 0, maxDaysAhead: 1e5 } : loaded;
   return getAvailableSlots(input, { from: q.from, to: q.to, staffId: q.staffId, limit: q.limit ?? 3 });
 }
 

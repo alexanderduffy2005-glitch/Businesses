@@ -3,7 +3,10 @@ import { requireBusiness, orNotFound } from '@/lib/session';
 import { getBooking } from '@/core/tenant';
 import { CalendarScreen, readParams, type CalendarParams } from '@/components/calendar/CalendarScreen';
 import { BookingPanel } from '@/components/booking/BookingPanel';
-import { cancelBookingAction, saveOwnerNotesAction } from '../../actions';
+import { RescheduleForm } from '@/components/booking/RescheduleForm';
+import { getSettings } from '@/core/settings';
+import { localDate } from '@/core/time';
+import { cancelBookingAction, saveOwnerNotesAction, rescheduleBookingAction, loadSlotsAction } from '../../actions';
 
 type Props = { params: Promise<{ businessSlug: string; bookingId: string }>; searchParams: Promise<CalendarParams> };
 
@@ -23,6 +26,7 @@ export default async function BookingPage({ params, searchParams }: Props) {
     call: d.call && { id: d.call.id, startedAt: d.call.startedAt, summary: d.call.summary, transcript: d.call.transcript, hasRecording: !!d.call.recordingPath, durationSeconds: d.call.durationSeconds },
     previousVisits: d.previousVisits, lastVisit: d.lastVisit,
   };
+  const settings = await getSettings(db, business.id);
   return (
     <CalendarScreen db={db} business={business} sp={sp} aside={
       <BookingPanel
@@ -30,6 +34,15 @@ export default async function BookingPage({ params, searchParams }: Props) {
         closeHref={back}
         cancel={cancelBookingAction.bind(null, business.slug, d.booking.id, back)}
         saveNotes={saveOwnerNotesAction.bind(null, business.slug, d.booking.id)}
+        reschedule={
+          <RescheduleForm
+            service={{ id: d.service.id, name: d.service.name, durationMinutes: d.service.durationMinutes }}
+            staff={settings.staff.filter((m) => m.active).map((m) => ({ id: m.id, name: m.name, serviceIds: m.serviceIds }))}
+            initial={{ staffId: d.booking.staffId, date: localDate(d.booking.startsAt) }}
+            loadSlots={loadSlotsAction.bind(null, business.slug, d.booking.id)}
+            move={rescheduleBookingAction.bind(null, business.slug, d.booking.id)}
+          />
+        }
       />
     } />
   );
