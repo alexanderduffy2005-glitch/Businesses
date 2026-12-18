@@ -1,9 +1,8 @@
-import type { NextConfig } from "next";
+import type { NextConfig } from 'next';
 
 const nextConfig: NextConfig = {
-  /* config options here */
-  cacheComponents: true,
-  partialPrefetching: true,
+  // PGlite (embedded Postgres for local dev and e2e) loads its own WebAssembly files and must not be bundled.
+  serverExternalPackages: ['@electric-sql/pglite'],
 };
 
 export default nextConfig;

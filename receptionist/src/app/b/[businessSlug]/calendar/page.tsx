@@ -25,6 +25,7 @@ export default async function CalendarPage({ params, searchParams }: Props) {
         create={createBookingAction.bind(null, business.slug)}
         loadSlots={loadSlotsAction.bind(null, business.slug, '')}
         closeHref={`${base}?${query}`}
+        bookingHref={`${base}/booking/{id}?${query}`}
       />
     );
   }

@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import type { CalendarData } from '@/core/calendar';
 import { formatTime, formatDay, localDateTime, localDate } from '@/core/time';
-import { position } from './DayView';
+import { position, isShort, lanes } from './DayView';
 
 export function WeekView({ data, basePath, query }: { data: CalendarData; basePath: string; query: string }) {
   const hours = Array.from({ length: data.endHour - data.startHour }, (_, i) => data.startHour + i);
@@ -18,19 +18,22 @@ export function WeekView({ data, basePath, query }: { data: CalendarData; basePa
         <div className="cal-times" aria-hidden>{hours.map((h) => <div key={h}>{String(h).padStart(2, '0')}:00</div>)}</div>
         {data.days.map((d) => (
           <section key={d} className="cal-col" aria-label={formatDay(localDateTime(d, 12 * 60))}>
-            {data.bookings.filter((b) => localDate(b.startsAt) === d).map((b) => {
+            {(() => { const dayBookings = data.bookings.filter((b) => localDate(b.startsAt) === d); const lane = lanes(dayBookings); return dayBookings.map((b) => {
+              const { lane: n, of } = lane.get(b.id)!;
               const top = position(b.startsAt, d, data.startHour, data.endHour);
               const bottom = position(b.endsAt, d, data.startHour, data.endHour);
               const who = staffName.get(b.staffId) ?? '';
               return (
                 <Link key={b.id} href={`${basePath}/booking/${b.id}?${query}`}
                   aria-label={`${b.clientName}, ${b.serviceName}, ${formatTime(b.startsAt)}–${formatTime(b.endsAt)}, with ${who}`}
-                  className={`cal-block${b.source === 'ai' ? ' ai' : ''}`} style={{ top: `${top}%`, height: `${bottom - top}%` }}>
+                  title={`${b.clientName}, ${b.serviceName}, ${formatTime(b.startsAt)}–${formatTime(b.endsAt)}, with ${who}`}
+                  className={`cal-block${b.source === 'ai' ? ' ai' : ''}${isShort(b) ? ' short' : ''}`}
+                  style={{ top: `${top}%`, height: `${bottom - top}%`, left: `${(n / of) * 100}%`, width: `${100 / of}%` }}>
                   <strong>{b.clientName}</strong>
                   <span>{b.serviceName} · {who.charAt(0)}</span>
                 </Link>
               );
-            })}
+            }); })()}
           </section>
         ))}
       </div>

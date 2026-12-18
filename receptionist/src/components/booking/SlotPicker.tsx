@@ -22,25 +22,27 @@ export function SlotPicker({ services, staff, initial, fixedService, loadSlots, 
   const [serviceId, setServiceId] = useState(initial.serviceId ?? services[0]?.id ?? '');
   const [staffId, setStaffId] = useState(initial.staffId ?? '');
   const [date, setDate] = useState(initial.date);
-  const [slots, setSlots] = useState<PickerSlot[] | null>(null);
+  const [result, setResult] = useState<{ key: string; slots: PickerSlot[] } | null>(null);
   const preselect = useRef(initial.at);
   const able = staff.filter((s) => s.serviceIds.includes(serviceId));
   const names = new Map(staff.map((s) => [s.id, s.name]));
   const effectiveStaff = able.some((s) => s.id === staffId) ? staffId : '';
 
+  const key = `${serviceId}|${effectiveStaff}|${date}`;
+  const slots = result?.key === key ? result.slots : null; // null while this day's times are loading
+
   useEffect(() => {
     let live = true;
-    setSlots(null);
     if (serviceId && date) loadSlots(serviceId, effectiveStaff, date).then((r) => {
       if (!live) return;
-      setSlots(r);
+      setResult({ key, slots: r });
       const hit = preselect.current && r.find((x) => x.label === preselect.current);
       preselect.current = undefined;
       if (hit) onPick(hit, serviceId);
     });
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [serviceId, effectiveStaff, date, loadSlots]);
+  }, [key, loadSlots]);
 
   return (
     <div className="stack" style={{ gap: 10 }}>

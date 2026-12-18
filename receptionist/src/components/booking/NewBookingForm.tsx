@@ -18,7 +18,8 @@ type Props = {
   create: (input: NewBookingInput) => Promise<CreateResult>;
   loadSlots: LoadSlots;
   closeHref: string;
-  bookingHref?: (id: string) => string;
+  /** Where to go after booking; `{id}` is replaced with the new booking's id. */
+  bookingHref?: string;
 };
 
 export function NewBookingForm({ services, staff, requiresAddress, defaults, create, loadSlots, closeHref, bookingHref }: Props) {
@@ -41,7 +42,7 @@ export function NewBookingForm({ services, staff, requiresAddress, defaults, cre
     start(async () => {
       const r = await create(input);
       if (!r.ok) { setError(r.message); if (/taken/.test(r.message)) setSlot(null); return; }
-      router.push(bookingHref ? bookingHref(r.bookingId) : closeHref);
+      router.push(bookingHref ? bookingHref.replace('{id}', r.bookingId) : closeHref);
     });
   }
 

@@ -12,6 +12,28 @@ export function position(d: Date, day: string, startHour: number, endHour: numbe
 
 const pct = (n: number) => `${Math.round(n * 1000) / 1000}%`;
 
+/** Bookings of 30 minutes or less show name and service on one line. */
+export const isShort = (b: { startsAt: Date; endsAt: Date }) => b.endsAt.getTime() - b.startsAt.getTime() <= 30 * 60000;
+
+/** Side-by-side lanes for bookings that overlap in time: lane index and lane count per booking id. */
+export function lanes<T extends { id: string; startsAt: Date; endsAt: Date }>(items: T[]): Map<string, { lane: number; of: number }> {
+  const out = new Map<string, { lane: number; of: number }>();
+  const sorted = [...items].sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
+  let cluster: T[] = [], ends: number[] = [], clusterEnd = -Infinity;
+  const flush = () => { for (const b of cluster) out.get(b.id)!.of = ends.length; cluster = []; ends = []; };
+  for (const b of sorted) {
+    if (b.startsAt.getTime() >= clusterEnd) flush();
+    let lane = ends.findIndex((e) => e <= b.startsAt.getTime());
+    if (lane === -1) { lane = ends.length; ends.push(0); }
+    ends[lane] = b.endsAt.getTime();
+    clusterEnd = Math.max(clusterEnd === -Infinity ? 0 : clusterEnd, b.endsAt.getTime());
+    cluster.push(b);
+    out.set(b.id, { lane, of: 1 });
+  }
+  flush();
+  return out;
+}
+
 export function DayView({ data, basePath, query }: Props) {
   const day = data.days[0];
   const hours = Array.from({ length: data.endHour - data.startHour }, (_, i) => data.startHour + i);
@@ -38,8 +60,8 @@ export function DayView({ data, basePath, query }: Props) {
               const bottom = position(b.endsAt, day, data.startHour, data.endHour);
               const label = `${b.clientName}, ${b.serviceName}, ${formatTime(b.startsAt)}–${formatTime(b.endsAt)}`;
               return (
-                <Link key={b.id} href={`${basePath}/booking/${b.id}?${query}`} aria-label={label}
-                  className={`cal-block${b.source === 'ai' ? ' ai' : ''}`} style={{ top: pct(top), height: pct(bottom - top) }}>
+                <Link key={b.id} href={`${basePath}/booking/${b.id}?${query}`} aria-label={label} title={label}
+                  className={`cal-block${b.source === 'ai' ? ' ai' : ''}${isShort(b) ? ' short' : ''}`} style={{ top: pct(top), height: pct(bottom - top) }}>
                   <strong>{b.clientName}</strong>
                   <span>{b.serviceName}</span>
                 </Link>

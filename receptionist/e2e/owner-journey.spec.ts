@@ -1,0 +1,77 @@
+import { test, expect } from '@playwright/test';
+import fs from 'node:fs';
+import path from 'node:path';
+
+type Seed = { slug: string; emmaDate: string; tomDate: string; otherSlug: string; otherBookingId: string };
+const seed = (): Seed => JSON.parse(fs.readFileSync(path.join(__dirname, '.seed.json'), 'utf8'));
+
+async function login(page: import('@playwright/test').Page, email: string, password: string, expectSuccess = true) {
+  await page.goto('/login');
+  await page.getByLabel('Email').fill(email);
+  await page.getByLabel('Password').fill(password);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  if (expectSuccess) await expect(page).not.toHaveURL(/\/login/);
+}
+
+test('owner opens a booking, reschedules it and cancels another', async ({ page }) => {
+  const s = seed();
+  await login(page, 'owner@example.com', 'owner-pass');
+  await expect(page).toHaveURL(new RegExp(`/b/${s.slug}/calendar`));
+
+  await page.goto(`/b/${s.slug}/calendar?date=${s.emmaDate}&view=day`);
+  await page.getByRole('link', { name: /^Emma Clarke, Cut & colour, 09:00/ }).click();
+  const panel = page.locator('.cal-aside');
+  await expect(panel.getByRole('heading', { name: 'Emma Clarke' })).toBeVisible();
+  await expect(panel.getByText('Returning client', { exact: false })).toBeVisible();
+  await expect(panel.getByText('4 previous visits', { exact: false })).toBeVisible();
+
+  await panel.getByRole('button', { name: 'Reschedule' }).click();
+  const times = panel.getByRole('group', { name: 'Free times' });
+  await times.getByRole('button', { name: /^14:00 with Sarah$/ }).click();
+  await panel.getByRole('button', { name: 'Move booking' }).click();
+  await expect(page.getByRole('link', { name: /^Emma Clarke, Cut & colour, 14:00/ })).toBeVisible();
+
+  await page.goto(`/b/${s.slug}/calendar?date=${s.tomDate}&view=day`);
+  await page.getByRole('link', { name: /^Tom Hughes, Beard trim/ }).click();
+  await page.getByRole('button', { name: 'Cancel booking' }).click();
+  await page.getByRole('button', { name: 'Yes, cancel it' }).click();
+  await expect(page).toHaveURL(new RegExp(`/b/${s.slug}/calendar\\?date=${s.tomDate}`));
+  await expect(page.getByRole('link', { name: /^Tom Hughes, Beard trim/ })).toHaveCount(0);
+});
+
+test('owner creates a booking by clicking an empty time', async ({ page }) => {
+  const s = seed();
+  await login(page, 'owner@example.com', 'owner-pass');
+  await page.goto(`/b/${s.slug}/calendar?date=${s.emmaDate}&view=day&new=any`);
+  const form = page.getByRole('form', { name: 'New booking' });
+  await form.getByLabel('Client name').fill('Aisha Khan');
+  await form.getByLabel('Phone').fill('07700 900555');
+  await form.getByLabel('Service').selectOption({ label: 'Gel nails (60 min)' });
+  await form.getByRole('group', { name: 'Free times' }).getByRole('button', { name: /^11:00 with Priya$/ }).click();
+  await form.getByRole('button', { name: 'Book' }).click();
+  await expect(page.locator('.cal-aside').getByRole('heading', { name: 'Aisha Khan' })).toBeVisible();
+  await expect(page.getByRole('link', { name: /^Aisha Khan, Gel nails, 11:00/ })).toBeVisible();
+});
+
+test("an owner cannot see another business's booking", async ({ page }) => {
+  const s = seed();
+  await login(page, 'owner@example.com', 'owner-pass');
+  await expect(page).toHaveURL(/calendar/);
+  const r1 = await page.goto(`/b/${s.otherSlug}/calendar`);
+  expect(r1?.status()).toBe(404);
+  const r2 = await page.goto(`/b/${s.slug}/calendar/booking/${s.otherBookingId}`);
+  expect(r2?.status()).toBe(404);
+});
+
+test('wrong password shows an error', async ({ page }) => {
+  await login(page, 'owner@example.com', 'nope-nope', false);
+  await expect(page.getByRole('alert').filter({ hasText: 'password' })).toHaveText('Email or password is wrong');
+  await expect(page).toHaveURL(/\/login/);
+});
+
+test('founder sees the admin list and a business setup page', async ({ page }) => {
+  await login(page, 'founder@example.com', 'founder-pass');
+  await expect(page).toHaveURL(/\/admin$/);
+  await page.getByRole('link', { name: 'Demo Salon' }).click();
+  await expect(page.getByRole('heading', { name: 'Opening hours' })).toBeVisible();
+});

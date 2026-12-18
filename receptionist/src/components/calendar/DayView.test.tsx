@@ -26,4 +26,10 @@ describe('DayView', () => {
     expect(block.getAttribute('href')).toBe('/b/salon/calendar/booking/b1?date=2027-01-05&view=day');
     expect(within(screen.getByRole('region', { name: 'James' })).queryByText('Emma Clarke')).toBeNull();
   });
+
+  it('marks bookings of 30 minutes or less as short so they fit on one line', () => {
+    const short = { ...data.bookings[0], id: 'b2', endsAt: new Date('2027-01-05T09:30:00Z') };
+    render(<DayView data={{ ...data, bookings: [short] }} basePath="/b/salon/calendar" query="q=1" />);
+    expect(screen.getByRole('link', { name: /^Emma Clarke/ })).toHaveClass('short');
+  });
 });

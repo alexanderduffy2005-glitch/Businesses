@@ -17,3 +17,19 @@ describe('WeekView', () => {
     expect(within(wed).getByRole('link')).toHaveTextContent('S');
   });
 });
+
+describe('WeekView overlaps', () => {
+  it('places bookings that overlap in time side by side', () => {
+    const days = ['2027-01-04', '2027-01-05', '2027-01-06', '2027-01-07', '2027-01-08', '2027-01-09', '2027-01-10'];
+    const mk = (id: string, staffId: string, s: string, e: string) => ({ id, staffId, clientName: id, serviceName: 'Cut', source: 'ai' as const,
+      startsAt: new Date(`2027-01-04T${s}:00Z`), endsAt: new Date(`2027-01-04T${e}:00Z`) });
+    render(<WeekView basePath="/b/x/calendar" query="q=1" data={{
+      staff: [{ id: 's1', name: 'Sarah' }, { id: 's2', name: 'James' }], days, startHour: 9, endHour: 17,
+      bookings: [mk('A', 's1', '09:00', '10:15'), mk('B', 's2', '09:30', '10:30'), mk('C', 's1', '11:00', '12:00')],
+    }} />);
+    const [a, b, c] = ['A', 'B', 'C'].map((n) => screen.getByRole('link', { name: new RegExp(`^${n},`) }));
+    expect([a.style.left, a.style.width]).toEqual(['0%', '50%']);
+    expect([b.style.left, b.style.width]).toEqual(['50%', '50%']);
+    expect([c.style.left, c.style.width]).toEqual(['0%', '100%']);
+  });
+});
