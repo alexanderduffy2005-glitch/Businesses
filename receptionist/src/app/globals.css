@@ -78,3 +78,4 @@ th { font-size: 13px; color: var(--mute); font-weight: 600; }
 .cal-block span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--mute); }
 .cal-block:hover { filter: brightness(0.97); box-shadow: 0 2px 8px #0002; }
 .cal.week .cal-block { font-size: 12px; }
+.scroll { overflow-x: auto; }

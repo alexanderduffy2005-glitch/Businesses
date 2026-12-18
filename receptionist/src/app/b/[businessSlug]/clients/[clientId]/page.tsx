@@ -1,0 +1,52 @@
+import Link from 'next/link';
+import { requireBusiness, orNotFound } from '@/lib/session';
+import { getClientDetail } from '@/core/clients';
+import { OUTCOME_LABELS } from '@/core/calls';
+import { formatDateTime } from '@/core/time';
+import { Transcript, ukPhone } from '@/components/calls/CallDetail';
+
+export default async function ClientPage({ params }: { params: Promise<{ businessSlug: string; clientId: string }> }) {
+  const { businessSlug, clientId } = await params;
+  const { db, business } = await requireBusiness(businessSlug);
+  const d = await orNotFound(getClientDetail(db, business.id, clientId));
+  const base = `/b/${business.slug}`;
+  const now = new Date();
+  return (
+    <div className="stack" style={{ maxWidth: 820 }}>
+      <Link href={`${base}/clients`}>← Clients</Link>
+      <h1>{d.client.name}</h1>
+      <p className="muted" style={{ margin: 0 }}>
+        <a href={`tel:${d.client.phone}`}>{ukPhone(d.client.phone)}</a>
+        {d.client.email && <> · <a href={`mailto:${d.client.email}`}>{d.client.email}</a></>}
+        {d.client.address && <><br />{d.client.address}</>}
+      </p>
+      <section className="card">
+        <h2>Bookings</h2>
+        <table>
+          <thead><tr><th>When</th><th>Service</th><th>With</th><th>Status</th></tr></thead>
+          <tbody>
+            {d.bookings.map((b) => (
+              <tr key={b.id}>
+                <td>{b.status === 'booked' ? <Link href={`${base}/calendar/booking/${b.id}`}>{formatDateTime(b.startsAt)}</Link> : formatDateTime(b.startsAt)}</td>
+                <td>{b.serviceName}</td><td>{b.staffName}</td>
+                <td>{b.status === 'cancelled' ? 'Cancelled' : b.startsAt > now ? 'Upcoming' : 'Visited'}</td>
+              </tr>
+            ))}
+            {d.bookings.length === 0 && <tr><td colSpan={4} className="muted">No bookings yet.</td></tr>}
+          </tbody>
+        </table>
+      </section>
+      <section className="card stack">
+        <h2>Calls</h2>
+        {d.calls.length === 0 && <p className="muted" style={{ margin: 0 }}>No calls yet.</p>}
+        {d.calls.map((c) => (
+          <article key={c.id} className="stack" style={{ gap: 6, borderTop: '1px solid var(--line)', paddingTop: 10 }}>
+            <p style={{ margin: 0 }}><Link href={`${base}/calls/${c.id}`}>{formatDateTime(c.startedAt)}</Link> · <span className="tag">{OUTCOME_LABELS[c.outcome]}</span></p>
+            {c.summary && <p style={{ margin: 0 }}>{c.summary}</p>}
+            <Transcript lines={c.transcript} />
+          </article>
+        ))}
+      </section>
+    </div>
+  );
+}
