@@ -1,49 +1,58 @@
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  color-scheme: light dark;
+  --green: #00463c; --green-2: #0b5a4e; --lime: #e6f5c8; --coral: #ff6f59;
+  --bg: light-dark(#ffffff, #0f1513);
+  --panel: light-dark(#f4f7f5, #17201d);
+  --ink: light-dark(#10201c, #e8f0ec);
+  --mute: light-dark(#52625d, #9fb0aa);
+  --line: light-dark(#d8e2dd, #2a3833);
+  --accent: light-dark(#00463c, #e6f5c8);
+  --on-accent: light-dark(#ffffff, #00463c);
+  --block: light-dark(#d9efe6, #1f3a33);
+  --block-ai: light-dark(#e6f5c8, #2c3d1c);
+}
+* { box-sizing: border-box; min-width: 0; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 Inter, system-ui, -apple-system, "Segoe UI", sans-serif; }
+h1, h2, h3 { font-family: "Inter Tight", Inter, system-ui, sans-serif; line-height: 1.1; margin: 0 0 12px; }
+h1 { font-size: 28px; } h2 { font-size: 20px; } h3 { font-size: 16px; }
+a { color: var(--accent); }
+button, .btn { font: 600 15px Inter, system-ui, sans-serif; min-height: 40px; padding: 8px 16px; border-radius: 10px; border: 1.5px solid var(--line); background: var(--bg); color: var(--ink); cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; }
+button.primary, .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+button.danger { border-color: var(--coral); color: var(--coral); }
+button.danger.confirm { background: var(--coral); color: #fff; }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px solid var(--coral); outline-offset: 2px; }
+input, select, textarea { font: 16px Inter, system-ui, sans-serif; padding: 9px 11px; border: 1.5px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--ink); width: 100%; }
+label { display: grid; gap: 4px; font-size: 14px; font-weight: 500; color: var(--mute); }
+table { width: 100%; border-collapse: collapse; font-size: 15px; }
+th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--line); }
+th { font-size: 13px; color: var(--mute); font-weight: 600; }
+.tag { display: inline-block; font-size: 13px; font-weight: 600; padding: 2px 8px; border-radius: 6px; background: var(--block); }
+.tag.ai { background: var(--block-ai); }
+.muted { color: var(--mute); }
+.error { color: var(--coral); font-weight: 600; }
+.stack { display: grid; gap: 12px; }
+.row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
+.note { font-size: 13px; color: var(--mute); }
+
+/* App shell */
+.shell { display: grid; grid-template-columns: 220px minmax(0, 1fr); min-height: 100vh; }
+.side { background: var(--green); color: #fff; padding: 20px 14px; display: flex; flex-direction: column; gap: 4px; }
+.side .brand { font: 700 18px "Inter Tight", Inter, sans-serif; margin: 0 8px 18px; color: var(--lime); }
+.side a { color: #fff; text-decoration: none; padding: 10px 12px; border-radius: 10px; font-weight: 500; }
+.side a[aria-current="page"], .side a:hover { background: var(--green-2); }
+.side .foot { margin-top: auto; font-size: 13px; color: var(--lime); padding: 0 8px; }
+.side .foot button { background: transparent; color: #fff; border-color: #ffffff55; min-height: 34px; padding: 4px 10px; margin-top: 8px; }
+.main { padding: 24px; min-width: 0; }
+@media (max-width: 760px) {
+  .shell { grid-template-columns: 1fr; }
+  .side { flex-direction: row; flex-wrap: wrap; padding: 10px; }
+  .side .brand { width: 100%; margin: 4px 8px 6px; }
+  .side .foot { width: 100%; margin-top: 6px; }
+  .main { padding: 16px; }
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
-}
-
-html {
-  height: 100%;
-}
-
-html,
-body {
-  max-width: 100vw;
-  overflow-x: hidden;
-}
-
-body {
-  min-height: 100%;
-  display: flex;
-  flex-direction: column;
-  color: var(--foreground);
-  background: var(--background);
-  font-family: Arial, Helvetica, sans-serif;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-}
-
-* {
-  box-sizing: border-box;
-  padding: 0;
-  margin: 0;
-}
-
-a {
-  color: inherit;
-  text-decoration: none;
-}
-
-@media (prefers-color-scheme: dark) {
-  html {
-    color-scheme: dark;
-  }
-}
+/* Login */
+.login { min-height: 100vh; display: grid; place-items: center; background: var(--green); padding: 16px; }
+.login form { background: var(--bg); padding: 28px; border-radius: 18px; width: min(400px, 100%); display: grid; gap: 14px; }
