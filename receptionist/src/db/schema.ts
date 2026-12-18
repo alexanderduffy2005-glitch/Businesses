@@ -1,8 +1,173 @@
-import { pgTable, uuid, text, timestamp } from 'drizzle-orm/pg-core';
+import {
+  pgTable, pgEnum, uuid, text, timestamp, integer, boolean, jsonb, time, primaryKey, unique, index,
+} from 'drizzle-orm/pg-core';
+
+const id = () => uuid('id').primaryKey().defaultRandom();
+const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
+const tz = (name: string) => timestamp(name, { withTimezone: true });
+
+export const roleEnum = pgEnum('role', ['founder', 'owner', 'staff']);
+export const bookingStatusEnum = pgEnum('booking_status', ['booked', 'cancelled']);
+export const bookingSourceEnum = pgEnum('booking_source', ['ai', 'owner']);
+export const callOutcomeEnum = pgEnum('call_outcome', [
+  'booked', 'rescheduled', 'cancelled', 'faq', 'message', 'lead', 'callback_requested', 'abandoned',
+]);
+export const inboxKindEnum = pgEnum('inbox_kind', ['message', 'lead', 'callback']);
+
+export type Faq = { question: string; answer: string };
+export type TranscriptLine = { speaker: 'agent' | 'caller'; text: string };
+export type NotificationPrefs = { sms: boolean; email: boolean; weeklyReport: boolean };
 
 export const businesses = pgTable('businesses', {
-  id: uuid('id').primaryKey().defaultRandom(),
+  id: id(),
   name: text('name').notNull(),
   slug: text('slug').notNull().unique(),
-  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  phoneNumber: text('phone_number'),
+  minNoticeMinutes: integer('min_notice_minutes').notNull().default(120),
+  cancelNoticeMinutes: integer('cancel_notice_minutes').notNull().default(1440),
+  maxDaysAhead: integer('max_days_ahead').notNull().default(60),
+  requiresAddress: boolean('requires_address').notNull().default(false),
+  agentName: text('agent_name').notNull().default('Sophie'),
+  greeting: text('greeting'),
+  faqs: jsonb('faqs').$type<Faq[]>().notNull().default([]),
+  leadQuestions: jsonb('lead_questions').$type<string[]>().notNull().default([]),
+  notificationPrefs: jsonb('notification_prefs').$type<NotificationPrefs>().notNull()
+    .default({ sms: true, email: true, weeklyReport: true }),
+  createdAt: createdAt(),
 });
+
+const businessId = () => uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' });
+
+export const users = pgTable('users', {
+  id: id(),
+  email: text('email').notNull().unique(),
+  passwordHash: text('password_hash').notNull(),
+  name: text('name').notNull(),
+  role: roleEnum('role').notNull(),
+  businessId: uuid('business_id').references(() => businesses.id, { onDelete: 'cascade' }),
+  createdAt: createdAt(),
+});
+
+export const staff = pgTable('staff', {
+  id: id(),
+  businessId: businessId(),
+  name: text('name').notNull(),
+  active: boolean('active').notNull().default(true),
+  sortOrder: integer('sort_order').notNull().default(0),
+  createdAt: createdAt(),
+});
+
+export const services = pgTable('services', {
+  id: id(),
+  businessId: businessId(),
+  name: text('name').notNull(),
+  durationMinutes: integer('duration_minutes').notNull(),
+  bufferMinutes: integer('buffer_minutes').notNull().default(0),
+  priceText: text('price_text').notNull().default(''),
+  locked: boolean('locked').notNull().default(false),
+  active: boolean('active').notNull().default(true),
+  createdAt: createdAt(),
+});
+
+export const staffServices = pgTable('staff_services', {
+  staffId: uuid('staff_id').notNull().references(() => staff.id, { onDelete: 'cascade' }),
+  serviceId: uuid('service_id').notNull().references(() => services.id, { onDelete: 'cascade' }),
+}, (t) => [primaryKey({ columns: [t.staffId, t.serviceId] })]);
+
+export const openingHours = pgTable('opening_hours', {
+  id: id(),
+  businessId: businessId(),
+  weekday: integer('weekday').notNull(), // 0 = Monday
+  opens: time('opens').notNull(),
+  closes: time('closes').notNull(),
+});
+
+export const staffHours = pgTable('staff_hours', {
+  id: id(),
+  staffId: uuid('staff_id').notNull().references(() => staff.id, { onDelete: 'cascade' }),
+  weekday: integer('weekday').notNull(),
+  starts: time('starts').notNull(),
+  ends: time('ends').notNull(),
+});
+
+export const closures = pgTable('closures', {
+  id: id(),
+  businessId: businessId(),
+  staffId: uuid('staff_id').references(() => staff.id, { onDelete: 'cascade' }),
+  startsAt: tz('starts_at').notNull(),
+  endsAt: tz('ends_at').notNull(),
+  reason: text('reason').notNull().default(''),
+  createdAt: createdAt(),
+});
+
+export const clients = pgTable('clients', {
+  id: id(),
+  businessId: businessId(),
+  name: text('name').notNull(),
+  phone: text('phone').notNull(),
+  email: text('email'),
+  address: text('address'),
+  notes: text('notes'),
+  createdAt: createdAt(),
+}, (t) => [unique('clients_business_phone').on(t.businessId, t.phone)]);
+
+export const calls = pgTable('calls', {
+  id: id(),
+  businessId: businessId(),
+  clientId: uuid('client_id').references(() => clients.id, { onDelete: 'set null' }),
+  fromNumber: text('from_number').notNull(),
+  startedAt: tz('started_at').notNull(),
+  durationSeconds: integer('duration_seconds').notNull().default(0),
+  outcome: callOutcomeEnum('outcome').notNull(),
+  summary: text('summary'),
+  transcript: jsonb('transcript').$type<TranscriptLine[]>(),
+  recordingPath: text('recording_path'),
+  createdAt: createdAt(),
+}, (t) => [index('calls_business_started').on(t.businessId, t.startedAt)]);
+
+export const bookings = pgTable('bookings', {
+  id: id(),
+  businessId: businessId(),
+  clientId: uuid('client_id').notNull().references(() => clients.id, { onDelete: 'cascade' }),
+  serviceId: uuid('service_id').notNull().references(() => services.id),
+  staffId: uuid('staff_id').notNull().references(() => staff.id),
+  startsAt: tz('starts_at').notNull(),
+  endsAt: tz('ends_at').notNull(),
+  status: bookingStatusEnum('status').notNull().default('booked'),
+  source: bookingSourceEnum('source').notNull(),
+  callId: uuid('call_id').references(() => calls.id, { onDelete: 'set null' }),
+  clientNotes: text('client_notes'),
+  ownerNotes: text('owner_notes'),
+  cancelledAt: tz('cancelled_at'),
+  createdAt: createdAt(),
+}, (t) => [index('bookings_business_starts').on(t.businessId, t.startsAt)]);
+
+export const inboxItems = pgTable('inbox_items', {
+  id: id(),
+  businessId: businessId(),
+  callId: uuid('call_id').references(() => calls.id, { onDelete: 'set null' }),
+  clientId: uuid('client_id').references(() => clients.id, { onDelete: 'set null' }),
+  kind: inboxKindEnum('kind').notNull(),
+  body: text('body').notNull(),
+  data: jsonb('data').$type<Record<string, string>>().notNull().default({}),
+  doneAt: tz('done_at'),
+  createdAt: createdAt(),
+});
+
+export const outbox = pgTable('outbox', {
+  id: id(),
+  businessId: businessId(),
+  kind: text('kind').notNull(),
+  payload: jsonb('payload').$type<Record<string, unknown>>().notNull(),
+  processedAt: tz('processed_at'),
+  createdAt: createdAt(),
+});
+
+export type Business = typeof businesses.$inferSelect;
+export type User = typeof users.$inferSelect;
+export type Staff = typeof staff.$inferSelect;
+export type Service = typeof services.$inferSelect;
+export type Client = typeof clients.$inferSelect;
+export type Booking = typeof bookings.$inferSelect;
+export type CallRow = typeof calls.$inferSelect;
+export type InboxItem = typeof inboxItems.$inferSelect;
