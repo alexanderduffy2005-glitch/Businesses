@@ -10,7 +10,7 @@ export default async function BusinessLayout({ children, params }: { children: R
   const base = `/b/${business.slug}`;
   const links = [
     { href: `${base}/calendar`, label: 'Calendar' },
-    { href: `${base}/calls`, label: 'Calls' },
+    ...(can(user, 'viewCalls') ? [{ href: `${base}/calls`, label: 'Calls' }] : []),
     { href: `${base}/inbox`, label: 'Inbox' },
     { href: `${base}/clients`, label: 'Clients' },
     ...(can(user, 'editSettings') ? [{ href: `${base}/settings`, label: 'Settings' }] : []),

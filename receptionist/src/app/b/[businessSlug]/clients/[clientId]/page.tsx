@@ -2,12 +2,14 @@ import Link from 'next/link';
 import { requireBusiness, orNotFound } from '@/lib/session';
 import { getClientDetail } from '@/core/clients';
 import { OUTCOME_LABELS } from '@/core/calls';
+import { can } from '@/core/access';
 import { formatDateTime } from '@/core/time';
 import { Transcript, ukPhone } from '@/components/calls/CallDetail';
 
 export default async function ClientPage({ params }: { params: Promise<{ businessSlug: string; clientId: string }> }) {
   const { businessSlug, clientId } = await params;
-  const { db, business } = await requireBusiness(businessSlug);
+  const { db, business, user } = await requireBusiness(businessSlug);
+  const showCalls = can(user, 'viewCalls');
   const d = await orNotFound(getClientDetail(db, business.id, clientId));
   const base = `/b/${business.slug}`;
   const now = new Date();
@@ -36,7 +38,7 @@ export default async function ClientPage({ params }: { params: Promise<{ busines
           </tbody>
         </table>
       </section>
-      <section className="card stack">
+      {showCalls && <section className="card stack">
         <h2>Calls</h2>
         {d.calls.length === 0 && <p className="muted" style={{ margin: 0 }}>No calls yet.</p>}
         {d.calls.map((c) => (
@@ -46,7 +48,7 @@ export default async function ClientPage({ params }: { params: Promise<{ busines
             <Transcript lines={c.transcript} />
           </article>
         ))}
-      </section>
+      </section>}
     </div>
   );
 }

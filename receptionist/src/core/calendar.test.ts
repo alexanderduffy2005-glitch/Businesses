@@ -2,6 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { createTestDb } from '@/test/db';
 import { seedSalon, addBooking } from '@/test/fixtures';
 import { getCalendar } from './calendar';
+import { eq } from 'drizzle-orm';
+import { staff } from '@/db/schema';
 
 describe('getCalendar', () => {
   it('shows this business\'s booked appointments for the day, per staff', async () => {
@@ -36,5 +38,16 @@ describe('getCalendar', () => {
     await addBooking(db, a, new Date('2027-01-05T07:30:00Z'));
     const c = await getCalendar(db, a.biz.id, { date: '2027-01-05', view: 'day' });
     expect(c.startHour).toBe(7);
+  });
+
+  it('keeps a column for an inactive staff member who still has bookings that day', async () => {
+    const db = await createTestDb();
+    const a = await seedSalon(db);
+    await addBooking(db, a, new Date('2027-01-05T09:00:00Z'));
+    await db.update(staff).set({ active: false }).where(eq(staff.id, a.sarah.id));
+    const day = await getCalendar(db, a.biz.id, { date: '2027-01-05', view: 'day' });
+    expect(day.staff.map((s) => s.name)).toEqual(['Sarah', 'James']);
+    const empty = await getCalendar(db, a.biz.id, { date: '2027-01-06', view: 'day' });
+    expect(empty.staff.map((s) => s.name)).toEqual(['James']);
   });
 });

@@ -1,3 +1,5 @@
+import { notFound } from 'next/navigation';
+import { can } from '@/core/access';
 import Link from 'next/link';
 import { requireBusiness } from '@/lib/session';
 import { listCalls, OUTCOME_LABELS, type CallOutcome } from '@/core/calls';
@@ -9,7 +11,8 @@ type Props = { params: Promise<{ businessSlug: string }>; searchParams: Promise<
 export default async function CallsPage({ params, searchParams }: Props) {
   const { businessSlug } = await params;
   const sp = await searchParams;
-  const { db, business } = await requireBusiness(businessSlug);
+  const { db, business, user } = await requireBusiness(businessSlug);
+  if (!can(user, 'viewCalls')) notFound();
   const outcome = (sp.outcome && sp.outcome in OUTCOME_LABELS ? sp.outcome : undefined) as CallOutcome | undefined;
   const r = await listCalls(db, business.id, { outcome, page: Number(sp.page) || 1 });
   const base = `/b/${business.slug}/calls`;

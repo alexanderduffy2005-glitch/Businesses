@@ -8,6 +8,7 @@ import {
 } from '../src/db/schema';
 import { localDate, localDateTime, addDays } from '../src/core/time';
 import { localWeekday, localMidnight } from '../src/core/availability';
+import { assertSeedAllowed } from '../src/db/seed-guard';
 
 const weekday = (date: string) => localWeekday(localMidnight(localDateTime(date)));
 /** The next working day (Mon–Sat) after `date`. */
@@ -22,6 +23,7 @@ const at = (date: string, hhmm: string) => {
 };
 
 async function main() {
+  assertSeedAllowed(process.env.DATABASE_URL, process.argv.slice(2));
   const db = await connect();
   const hash = (p: string) => bcrypt.hash(p, 10);
 
@@ -38,6 +40,7 @@ async function main() {
     { email: 'founder@example.com', name: 'Founder', role: 'founder', passwordHash: await hash('founder-pass') },
     { email: 'owner@example.com', name: 'Olivia (owner)', role: 'owner', businessId: biz.id, passwordHash: await hash('owner-pass') },
     { email: 'other@example.com', name: 'Other owner', role: 'owner', businessId: other.id, passwordHash: await hash('other-pass') },
+    { email: 'staff@example.com', name: 'Sam (staff)', role: 'staff', businessId: biz.id, passwordHash: await hash('staff-pass') },
   ]);
 
   const [sarah, james, priya] = await db.insert(staff).values([

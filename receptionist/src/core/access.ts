@@ -2,11 +2,12 @@ import { NotFoundError } from './errors';
 
 export type Role = 'founder' | 'owner' | 'staff';
 export type SessionUser = { id: string; role: Role; businessId: string | null; name?: string };
-export type Action = 'editSettings' | 'editLockedService' | 'viewBilling' | 'manageBusinesses';
+/** viewCalls covers summaries, transcripts and recordings, which may hold health details. */
+export type Action = 'editSettings' | 'editLockedService' | 'viewBilling' | 'manageBusinesses' | 'viewCalls';
 
 const RULES: Record<Role, Action[]> = {
-  founder: ['editSettings', 'editLockedService', 'viewBilling', 'manageBusinesses'],
-  owner: ['editSettings'],
+  founder: ['editSettings', 'editLockedService', 'viewBilling', 'manageBusinesses', 'viewCalls'],
+  owner: ['editSettings', 'viewCalls'],
   staff: [],
 };
 

@@ -75,3 +75,24 @@ test('founder sees the admin list and a business setup page', async ({ page }) =
   await page.getByRole('link', { name: 'Demo Salon' }).click();
   await expect(page.getByRole('heading', { name: 'Opening hours' })).toBeVisible();
 });
+
+test('after 5 wrong passwords the login locks for that email', async ({ page }) => {
+  for (let i = 0; i < 5; i++) {
+    await login(page, 'locked@example.com', `wrong-${i}`, false);
+    await expect(page.getByRole('alert').filter({ hasText: 'password' })).toBeVisible();
+  }
+  await login(page, 'locked@example.com', 'wrong-again', false);
+  await expect(page.getByRole('alert').filter({ hasText: 'Too many' })).toHaveText('Too many attempts. Try again in 15 minutes.');
+});
+
+test('staff logins see the calendar but not calls or settings', async ({ page }) => {
+  const s = seed();
+  await login(page, 'staff@example.com', 'staff-pass');
+  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Calls' })).toHaveCount(0);
+  expect((await page.goto(`/b/${s.slug}/calls`))?.status()).toBe(404);
+  expect((await page.goto(`/b/${s.slug}/settings`))?.status()).toBe(404);
+  await page.goto(`/b/${s.slug}/calendar?date=${s.emmaDate}&view=day`);
+  await page.getByRole('link', { name: /^Emma Clarke, Cut & colour/ }).click();
+  await expect(page.locator('.cal-aside').getByRole('heading', { name: 'Emma Clarke' })).toBeVisible();
+  await expect(page.locator('.cal-aside').getByText('Call summary')).toHaveCount(0);
+});

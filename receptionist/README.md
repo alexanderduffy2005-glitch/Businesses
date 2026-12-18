@@ -37,8 +37,9 @@ Open http://localhost:3000 and sign in:
 |---|---|---|
 | You (founder) | founder@example.com | founder-pass |
 | Salon owner | owner@example.com | owner-pass |
+| Salon staff (no calls or settings) | staff@example.com | staff-pass |
 
-The sample data is made up: a "Demo Salon" with three staff, a week of bookings and a couple of calls. The built-in database can only be open in one program at a time, so stop `npm run dev` before running the seed script again.
+The seed script only runs on the built-in database, because these passwords are public. The sample data is made up: a "Demo Salon" with three staff, a week of bookings and a couple of calls. The built-in database can only be open in one program at a time, so stop `npm run dev` before running the seed script again.
 
 ### Using a real Postgres database
 
@@ -82,3 +83,5 @@ npm run test:e2e
 - Bookings start on a 15-minute grid. A service's "gap after" must also fit before closing time.
 - The AI follows minimum notice, cancellation notice and how far ahead people can book. Owners can override notice rules, but can't double-book or book outside a staff member's hours.
 - Every query is limited to one business. Opening another business's page gives "not found".
+- Staff logins see the calendar, inbox and clients, but not calls, transcripts or settings, because calls can include health details.
+- Sign-in locks for 15 minutes after 5 wrong passwords for an email, or 30 from one network address. The count is kept in the server's memory.

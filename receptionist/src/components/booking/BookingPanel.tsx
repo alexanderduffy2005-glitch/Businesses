@@ -10,6 +10,8 @@ export type PanelBooking = {
   serviceName: string; staffName: string; startsAt: Date; endsAt: Date;
   clientNotes: string | null; ownerNotes: string | null;
   call: { id: string; startedAt: Date; summary: string | null; transcript: TranscriptLine[] | null; hasRecording: boolean; durationSeconds: number } | null;
+  /** True when this viewer may not see call details (staff logins). */
+  callHidden?: boolean;
   previousVisits: number;
   lastVisit: { startsAt: Date; serviceName: string } | null;
 };
@@ -81,7 +83,7 @@ export function BookingPanel({ booking: b, cancel, saveNotes, closeHref, resched
           )}
           {b.call.hasRecording && <audio controls preload="none" src={`/api/recordings/${b.call.id}`} style={{ width: '100%' }} />}
         </section>
-      ) : (
+      ) : b.callHidden ? null : (
         <p className="note" style={{ margin: 0 }}>{b.source === 'owner' ? `Added by ${b.businessName} team` : 'No call recorded for this booking'}</p>
       )}
 

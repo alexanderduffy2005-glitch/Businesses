@@ -46,4 +46,10 @@ describe('BookingPanel', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Yes, cancel it' }));
     expect(cancel).toHaveBeenCalledTimes(1);
   });
+
+  it('says nothing about the call when the viewer may not see calls', () => {
+    render(<BookingPanel booking={{ ...base, call: null, callHidden: true }} {...actions} closeHref="/x" />);
+    expect(screen.queryByText(/No call recorded/)).toBeNull();
+    expect(screen.queryByText('Call summary')).toBeNull();
+  });
 });

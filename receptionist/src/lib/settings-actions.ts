@@ -9,6 +9,7 @@ import {
 } from '@/core/setup';
 import { ForbiddenError, NotFoundError } from '@/core/errors';
 import { localDateTime, addDays } from '@/core/time';
+import { parseServiceForm, parseStaffForm, hoursFrom } from './settings-forms';
 
 export type FormState = { ok: boolean; message: string } | null;
 
@@ -62,36 +63,12 @@ export async function saveNotificationsAction(businessId: string, _: FormState, 
 
 export async function saveServiceAction(businessId: string, _: FormState, f: FormData): Promise<FormState> {
   const user = await getSessionUser();
-  return run(async () => upsertService(await getDb(), user, businessId, {
-    id: str(f, 'id') || undefined,
-    name: str(f, 'name'),
-    durationMinutes: int(f, 'durationMinutes'),
-    bufferMinutes: int(f, 'bufferMinutes'),
-    priceText: str(f, 'priceText'),
-    active: f.get('active') !== null ? f.get('active') === 'on' : true,
-    ...(f.has('lockedField') ? { locked: f.get('locked') === 'on' } : {}),
-  }));
-}
-
-function hoursFrom(f: FormData, a: string, b: string) {
-  const rows: { weekday: number; x: string; y: string }[] = [];
-  for (let d = 0; d < 7; d++) {
-    const x = str(f, `${a}_${d}`), y = str(f, `${b}_${d}`);
-    if (x || y) rows.push({ weekday: d, x, y });
-  }
-  return rows;
+  return run(async () => upsertService(await getDb(), user, businessId, parseServiceForm(f)));
 }
 
 export async function saveStaffAction(businessId: string, _: FormState, f: FormData): Promise<FormState> {
   const user = await getSessionUser();
-  return run(async () => upsertStaff(await getDb(), user, businessId, {
-    id: str(f, 'id') || undefined,
-    name: str(f, 'name'),
-    active: f.get('active') !== null ? f.get('active') === 'on' : true,
-    sortOrder: int(f, 'sortOrder'),
-    serviceIds: f.getAll('serviceIds').map(String),
-    hours: hoursFrom(f, 'starts', 'ends').map((r) => ({ weekday: r.weekday, starts: r.x, ends: r.y })),
-  }));
+  return run(async () => upsertStaff(await getDb(), user, businessId, parseStaffForm(f)));
 }
 
 export async function saveOpeningHoursAction(businessId: string, _: FormState, f: FormData): Promise<FormState> {

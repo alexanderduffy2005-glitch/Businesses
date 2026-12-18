@@ -23,8 +23,6 @@ export async function getCalendar(db: Db, businessId: string, q: { date: string;
   const from = localDateTime(days[0]);
   const to = localDateTime(addDays(days.at(-1)!, 1));
 
-  const staffRows = await db.select({ id: staff.id, name: staff.name }).from(staff)
-    .where(and(eq(staff.businessId, businessId), eq(staff.active, true))).orderBy(asc(staff.sortOrder), asc(staff.name));
   const rows = await db.select({
     id: bookings.id, staffId: bookings.staffId, clientName: clients.name, serviceName: services.name,
     source: bookings.source, startsAt: bookings.startsAt, endsAt: bookings.endsAt,
@@ -33,6 +31,12 @@ export async function getCalendar(db: Db, businessId: string, q: { date: string;
     .innerJoin(services, eq(services.id, bookings.serviceId))
     .where(and(eq(bookings.businessId, businessId), eq(bookings.status, 'booked'), gte(bookings.startsAt, from), lt(bookings.startsAt, to)))
     .orderBy(asc(bookings.startsAt));
+
+  // Active staff, plus anyone no longer taking bookings who still has bookings on screen.
+  const withBookings = new Set(rows.map((r) => r.staffId));
+  const staffRows = (await db.select({ id: staff.id, name: staff.name, active: staff.active }).from(staff)
+    .where(eq(staff.businessId, businessId)).orderBy(asc(staff.sortOrder), asc(staff.name)))
+    .filter((m) => m.active || withBookings.has(m.id)).map(({ id, name }) => ({ id, name }));
 
   const weekdays = new Set(days.map(weekdayOf));
   const open = (await db.select().from(openingHours).where(eq(openingHours.businessId, businessId))).filter((h) => weekdays.has(h.weekday));

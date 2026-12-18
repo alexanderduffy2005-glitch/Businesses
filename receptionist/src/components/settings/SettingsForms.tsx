@@ -88,6 +88,7 @@ export function SettingsForms({ s, founder }: Props) {
                       <label>Gap after (minutes)<input id={`svc-buf-${svc?.id ?? 'new'}`} name="bufferMinutes" type="number" min={0} step={5} defaultValue={svc?.bufferMinutes ?? 0} /></label>
                       <label>Price<input id={`svc-price-${svc?.id ?? 'new'}`} name="priceText" defaultValue={svc?.priceText} placeholder="£45, from £30, on quote" /></label>
                     </div>
+                    {svc && <input type="hidden" name="activeField" value="1" />}
                     {svc && <label className="row" style={{ display: 'flex' }}><input id={`svc-active-${svc.id}`} name="active" type="checkbox" style={{ width: 'auto' }} defaultChecked={svc.active} /> Offered to callers</label>}
                     {founder && (<><input type="hidden" name="lockedField" value="1" /><label className="row" style={{ display: 'flex' }}><input id={`svc-lock-${svc?.id ?? 'new'}`} name="locked" type="checkbox" style={{ width: 'auto' }} defaultChecked={svc?.locked} /> Lock (owner can&apos;t edit)</label></>)}
                   </ActionForm>
@@ -110,6 +111,7 @@ export function SettingsForms({ s, founder }: Props) {
                   <label>Name<input id={`staff-name-${m?.id ?? 'new'}`} name="name" defaultValue={m?.name} required /></label>
                   <label>Column order<input id={`staff-order-${m?.id ?? 'new'}`} name="sortOrder" type="number" defaultValue={m?.sortOrder ?? s.staff.length} /></label>
                 </div>
+                {m && <input type="hidden" name="activeField" value="1" />}
                 {m && <label className="row" style={{ display: 'flex' }}><input id={`staff-active-${m.id}`} name="active" type="checkbox" style={{ width: 'auto' }} defaultChecked={m.active} /> Taking bookings</label>}
                 <fieldset className="row" style={{ border: 0, padding: 0 }}>
                   <legend className="muted" style={{ fontSize: 14 }}>Services they do</legend>

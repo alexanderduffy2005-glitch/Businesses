@@ -1,3 +1,5 @@
+import { notFound } from 'next/navigation';
+import { can } from '@/core/access';
 import Link from 'next/link';
 import { requireBusiness, orNotFound } from '@/lib/session';
 import { getCall, OUTCOME_LABELS } from '@/core/calls';
@@ -6,7 +8,8 @@ import { Transcript, duration, ukPhone } from '@/components/calls/CallDetail';
 
 export default async function CallPage({ params }: { params: Promise<{ businessSlug: string; callId: string }> }) {
   const { businessSlug, callId } = await params;
-  const { db, business } = await requireBusiness(businessSlug);
+  const { db, business, user } = await requireBusiness(businessSlug);
+  if (!can(user, 'viewCalls')) notFound();
   const c = await orNotFound(getCall(db, business.id, callId));
   const base = `/b/${business.slug}`;
   return (
