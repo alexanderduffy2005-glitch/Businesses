@@ -30,7 +30,4 @@ export async function requireFounder(): Promise<{ user: SessionUser; db: Awaited
   return { user, db: await getDb() };
 }
 
-/** Run core code and turn NotFoundError into the page's 404. */
-export async function orNotFound<T>(p: Promise<T>): Promise<T> {
-  try { return await p; } catch (e) { if (e instanceof NotFoundError) notFound(); throw e; }
-}
+export { orNotFound } from './not-found';

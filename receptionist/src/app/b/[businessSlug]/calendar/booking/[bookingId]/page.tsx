@@ -1,0 +1,36 @@
+import { notFound } from 'next/navigation';
+import { requireBusiness, orNotFound } from '@/lib/session';
+import { getBooking } from '@/core/tenant';
+import { CalendarScreen, readParams, type CalendarParams } from '@/components/calendar/CalendarScreen';
+import { BookingPanel } from '@/components/booking/BookingPanel';
+import { cancelBookingAction, saveOwnerNotesAction } from '../../actions';
+
+type Props = { params: Promise<{ businessSlug: string; bookingId: string }>; searchParams: Promise<CalendarParams> };
+
+export default async function BookingPage({ params, searchParams }: Props) {
+  const { businessSlug, bookingId } = await params;
+  const sp = await searchParams;
+  const { db, business } = await requireBusiness(businessSlug);
+  const d = await orNotFound(getBooking(db, business.id, bookingId));
+  if (d.booking.status === 'cancelled') notFound();
+  const { query } = readParams(sp);
+  const back = `/b/${business.slug}/calendar?${query}`;
+  const booking = {
+    id: d.booking.id, businessName: business.name, source: d.booking.source,
+    clientName: d.client.name, phone: d.client.phone, email: d.client.email, address: d.client.address,
+    serviceName: d.service.name, staffName: d.staff.name, startsAt: d.booking.startsAt, endsAt: d.booking.endsAt,
+    clientNotes: d.booking.clientNotes, ownerNotes: d.booking.ownerNotes,
+    call: d.call && { id: d.call.id, startedAt: d.call.startedAt, summary: d.call.summary, transcript: d.call.transcript, hasRecording: !!d.call.recordingPath, durationSeconds: d.call.durationSeconds },
+    previousVisits: d.previousVisits, lastVisit: d.lastVisit,
+  };
+  return (
+    <CalendarScreen db={db} business={business} sp={sp} aside={
+      <BookingPanel
+        booking={booking}
+        closeHref={back}
+        cancel={cancelBookingAction.bind(null, business.slug, d.booking.id, back)}
+        saveNotes={saveOwnerNotesAction.bind(null, business.slug, d.booking.id)}
+      />
+    } />
+  );
+}

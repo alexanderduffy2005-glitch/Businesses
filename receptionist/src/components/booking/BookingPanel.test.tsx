@@ -1,0 +1,49 @@
+// @vitest-environment jsdom
+import { describe, it, expect, vi } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { BookingPanel, type PanelBooking } from './BookingPanel';
+
+const base: PanelBooking = {
+  id: 'b1', businessName: 'Demo Salon', source: 'ai',
+  clientName: 'Emma Clarke', phone: '+447700900123', email: 'emma@example.com', address: null,
+  serviceName: 'Cut & colour', staffName: 'Sarah',
+  startsAt: new Date('2027-01-05T09:00:00Z'), endsAt: new Date('2027-01-05T10:15:00Z'),
+  clientNotes: 'Sensitive scalp', ownerNotes: '',
+  call: { id: 'c1', startedAt: new Date('2027-01-04T14:02:00Z'), summary: 'Returning client. Wants a shade lighter.', hasRecording: true,
+    durationSeconds: 192, transcript: [{ speaker: 'agent', text: 'Hi, thanks for calling.' }, { speaker: 'caller', text: 'I need a colour.' }] },
+  previousVisits: 4, lastVisit: { startsAt: new Date('2026-11-21T10:00:00Z'), serviceName: 'Cut & colour' },
+};
+const actions = { cancel: vi.fn(async () => {}), saveNotes: vi.fn(async () => {}) };
+
+describe('BookingPanel', () => {
+  it('shows the call summary, transcript toggle and visit history', async () => {
+    render(<BookingPanel booking={base} {...actions} closeHref="/x" />);
+    expect(screen.getByRole('heading', { name: 'Emma Clarke' })).toBeInTheDocument();
+    expect(screen.getByText(/Cut & colour · Tue 5 Jan 09:00–10:15 · with Sarah/)).toBeInTheDocument();
+    expect(screen.getByText('Returning client. Wants a shade lighter.')).toBeInTheDocument();
+    expect(screen.getByText(/Booked by phone, Mon 4 Jan 14:02/)).toBeInTheDocument();
+    expect(screen.queryByText('I need a colour.')).not.toBeVisible();
+    await userEvent.click(screen.getByText('Transcript'));
+    expect(screen.getByText('I need a colour.')).toBeVisible();
+    expect(screen.getByText('4 previous visits · last: 21 Nov (Cut & colour)')).toBeInTheDocument();
+    expect(document.querySelector('audio')?.getAttribute('src')).toBe('/api/recordings/c1');
+  });
+
+  it('owner-made first booking shows "First visit" and no call section', () => {
+    render(<BookingPanel booking={{ ...base, source: 'owner', call: null, previousVisits: 0, lastVisit: null }} {...actions} closeHref="/x" />);
+    expect(screen.getByText('First visit')).toBeInTheDocument();
+    expect(screen.getByText('Added by Demo Salon team')).toBeInTheDocument();
+    expect(screen.queryByText('Transcript')).toBeNull();
+  });
+
+  it('cancelling needs a second click to confirm', async () => {
+    const cancel = vi.fn(async () => {});
+    render(<BookingPanel booking={base} cancel={cancel} saveNotes={actions.saveNotes} closeHref="/x" />);
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel booking' }));
+    expect(cancel).not.toHaveBeenCalled();
+    expect(screen.getByText('Cancel this booking? The client will be told by text and email.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Yes, cancel it' }));
+    expect(cancel).toHaveBeenCalledTimes(1);
+  });
+});

@@ -94,3 +94,11 @@ export async function cancelBooking(db: Db, businessId: string, bookingId: strin
     return row;
   });
 }
+
+export async function saveOwnerNotes(db: Db, businessId: string, bookingId: string, notes: string): Promise<Booking> {
+  if (!/^[0-9a-f-]{36}$/i.test(bookingId)) throw new NotFoundError();
+  const [row] = await db.update(bookings).set({ ownerNotes: notes.trim() || null })
+    .where(and(eq(bookings.id, bookingId), eq(bookings.businessId, businessId))).returning();
+  if (!row) throw new NotFoundError();
+  return row;
+}

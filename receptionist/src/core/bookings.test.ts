@@ -3,7 +3,8 @@ import { eq } from 'drizzle-orm';
 import { createTestDb } from '@/test/db';
 import { seedSalon } from '@/test/fixtures';
 import { outbox } from '@/db/schema';
-import { createBooking, rescheduleBooking, cancelBooking, findSlots } from './bookings';
+import { createBooking, rescheduleBooking, cancelBooking, findSlots, saveOwnerNotes } from './bookings';
+import { NotFoundError } from './errors';
 import { SlotTakenError, RuleError } from './errors';
 
 const now = new Date('2027-01-04T08:00:00Z'); // Monday 08:00
@@ -83,5 +84,13 @@ describe('bookings', () => {
     await createBooking(db, s.biz.id, { ...base, startsAt: at('10:00', '2027-01-04'), source: 'ai', actor: 'ai' });
     const slots = await findSlots(db, s.biz.id, { serviceId: s.cut.id, from: at('00:00', '2027-01-04'), to: at('00:00', '2027-01-05'), now });
     expect(slots.map((x) => x.start.toISOString().slice(11, 16))).toEqual(['11:15', '11:30', '11:45']);
+  });
+
+  it('saves owner notes only within the business', async () => {
+    const { db, s, base } = await setup();
+    const other = await seedSalon(db, 'other');
+    const b = await createBooking(db, s.biz.id, { ...base, startsAt: at('10:00'), source: 'ai', actor: 'ai' });
+    expect((await saveOwnerNotes(db, s.biz.id, b.id, '  Prefers tea  ')).ownerNotes).toBe('Prefers tea');
+    await expect(saveOwnerNotes(db, other.biz.id, b.id, 'x')).rejects.toBeInstanceOf(NotFoundError);
   });
 });
