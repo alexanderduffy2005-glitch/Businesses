@@ -96,7 +96,7 @@ Owners can also create, move (drag or edit), and cancel bookings by hand. Change
 
 ## 6. What the caller experiences
 
-1. Answered within one ring: *"Hi, thanks for calling [Business]. You're through to [Business]'s virtual assistant. Calls are recorded. How can I help?"*
+1. Answered within one ring: *"Hi, thanks for calling [Business], this is [agent name]. Just so you know, calls are recorded. How can I help?"* The greeting does not mention AI (founder's decision).
 2. Natural conversation. To book, the agent works out the service, any staff preference and preferred time. It offers up to three real free slots, then collects name, phone (pre-filled from caller ID, confirmed), email, address (if required for that business) and notes.
 3. Reads the booking back, confirms, then sends the SMS and email confirmation.
 4. Reschedule/cancel: identifies the booking by caller ID or name + date, applies the business's cancellation notice rules.
@@ -113,14 +113,14 @@ Per business, configured by the founder:
 - **How far ahead** clients can book.
 - **FAQs**: free-text facts plus structured ones (address, parking, payment methods).
 - **Lead questions** for quote-based businesses (e.g. trades: job type, postcode, urgency, photos-by-text later).
-- **Persona**: agent name (optional), greeting, any words to always/never say.
+- **Persona**: agent name (e.g. "Sophie"), greeting, any words to always/never say.
 
 Availability is computed server-side from these rules. The voice agent never decides availability itself; it asks the server.
 
 ## 8. Data, privacy and compliance (UK)
 
 - **Recording notice** is in every greeting. Calls are recorded and transcribed.
-- **AI disclosure**: the agent introduces itself as a virtual assistant. UK law doesn't clearly require this today, but it's the safe default, and it's cheap to change per business.
+- **AI disclosure**: the greeting does not say it's an AI (founder's decision). If a caller asks whether they're talking to a person or a machine, the agent answers honestly that it's the business's AI assistant and carries on helping. It never claims to be human. The greeting is a per-business setting, so disclosure can be switched on if a business wants it or the law changes.
 - **UK GDPR**: the founder's company is the data *processor* and each business is the *controller*. Needs: a data processing agreement with each business, a privacy notice the business can link to, retention settings (default: recordings 90 days, transcripts and summaries kept with the client record until deleted), and the ability to export or delete a client's data.
 - **Health data** (clinics/physio) is special category data. v1 keeps it to what's needed to book ("reason for visit" as short notes), stores everything encrypted in a UK/EU region, restricts access to that business's users, and logs access. A DPIA (data protection impact assessment) template should be prepared before onboarding the first clinic.
 - **Voice provider data**: configure the voice platform not to retain recordings or transcripts longer than needed. Copy them into our own UK/EU storage after each call.
