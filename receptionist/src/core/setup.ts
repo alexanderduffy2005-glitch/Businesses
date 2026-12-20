@@ -1,4 +1,4 @@
-import { and, eq, like, or } from 'drizzle-orm';
+import { and, eq, inArray, like, ne, or } from 'drizzle-orm';
 import { z } from 'zod';
 import bcrypt from 'bcryptjs';
 import type { Db } from '@/db/client';
@@ -7,6 +7,7 @@ import {
 } from '@/db/schema';
 import { can, resolveBusinessId, type SessionUser, type Role } from './access';
 import { ForbiddenError, NotFoundError } from './errors';
+import { normaliseUkPhone } from './phone';
 
 export class ValidationError extends Error {
   constructor(message: string) { super(message); this.name = 'ValidationError'; }
@@ -58,6 +59,14 @@ const businessPatch = z.object({
   requiresAddress: z.boolean(),
   agentName: z.string().trim().min(1).max(40),
   greeting: z.string().trim().max(400).nullable(),
+  voiceId: z.string().trim().max(100).nullable(),
+  callerQuestions: z.array(z.object({
+    id: z.string().min(1).max(64),
+    label: z.string().trim().min(1, 'Each question needs a short label').max(40),
+    question: z.string().trim().min(1, 'Each question needs wording').max(200),
+    required: z.boolean(),
+    serviceIds: z.array(z.string().uuid()).nullable(),
+  })).max(20),
   notificationPrefs: z.object({ sms: z.boolean(), email: z.boolean(), weeklyReport: z.boolean() }),
 }).partial();
 export type BusinessPatch = z.infer<typeof businessPatch>;
@@ -67,6 +76,20 @@ export async function updateBusiness(db: Db, actor: SessionUser, businessId: str
   guard(actor, businessId);
   const patch = parse(businessPatch, input);
   if (actor.role !== 'founder' && Object.keys(patch).some((k) => !OWNER_FIELDS.has(k))) throw new ForbiddenError();
+  if (patch.phoneNumber) {
+    const phone = normaliseUkPhone(patch.phoneNumber);
+    if (!phone) throw new ValidationError('Phone number is not a valid UK number');
+    const [taken] = await db.select({ id: businesses.id }).from(businesses)
+      .where(and(eq(businesses.phoneNumber, phone), ne(businesses.id, businessId)));
+    if (taken) throw new ValidationError('That number is already used by another business');
+    patch.phoneNumber = phone;
+  }
+  const wanted = [...new Set((patch.callerQuestions ?? []).flatMap((q) => q.serviceIds ?? []))];
+  if (wanted.length) {
+    const mine = await db.select({ id: services.id }).from(services)
+      .where(and(eq(services.businessId, businessId), inArray(services.id, wanted)));
+    if (mine.length !== wanted.length) throw new ValidationError('A question names a service this business does not have');
+  }
   const [b] = await db.update(businesses).set(patch).where(eq(businesses.id, businessId)).returning();
   if (!b) throw new NotFoundError();
   return b;

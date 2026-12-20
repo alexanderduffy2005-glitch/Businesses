@@ -1,4 +1,8 @@
 import type { ServiceInput, StaffInput } from '@/core/setup';
+import type { CallerQuestion } from '@/db/schema';
+
+/** How many question rows the Phone form can post. */
+export const MAX_CALLER_QUESTIONS = 20;
 
 const str = (f: FormData, k: string) => String(f.get(k) ?? '').trim();
 const int = (f: FormData, k: string) => Number.parseInt(str(f, k) || '0', 10);
@@ -35,4 +39,21 @@ export function parseStaffForm(f: FormData): StaffInput {
     serviceIds: f.getAll('serviceIds').map(String),
     hours: hoursFrom(f, 'starts', 'ends').map((r) => ({ weekday: r.weekday, starts: r.x, ends: r.y })),
   };
+}
+
+/** Rows are posted as cq_<field>_<index>; a row with no label and no wording is dropped. */
+export function parseCallerQuestions(f: FormData): CallerQuestion[] {
+  const out: CallerQuestion[] = [];
+  for (let i = 0; i < MAX_CALLER_QUESTIONS + 4; i++) {
+    const label = str(f, `cq_label_${i}`), question = str(f, `cq_question_${i}`);
+    if (!label && !question) continue;
+    const serviceIds = f.getAll(`cq_services_${i}`).map(String).filter(Boolean);
+    out.push({
+      id: str(f, `cq_id_${i}`) || crypto.randomUUID(),
+      label, question,
+      required: f.get(`cq_required_${i}`) === 'on',
+      serviceIds: serviceIds.length ? serviceIds : null,
+    });
+  }
+  return out;
 }

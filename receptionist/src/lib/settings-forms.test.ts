@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseServiceForm, parseStaffForm } from './settings-forms';
+import { parseServiceForm, parseStaffForm, parseCallerQuestions } from './settings-forms';
 
 const form = (entries: [string, string][]) => { const f = new FormData(); for (const [k, v] of entries) f.append(k, v); return f; };
 
@@ -21,5 +21,18 @@ describe('settings form parsing', () => {
     expect(s.active).toBe(false);
     expect(s.hours).toEqual([{ weekday: 0, starts: '09:00', ends: '17:00' }]);
     expect(s.serviceIds).toEqual(['a']);
+  });
+
+  it('reads caller question rows and drops blank ones', () => {
+    const f = form([
+      ['cq_id_0', 'keep-me'], ['cq_label_0', 'Postcode'], ['cq_question_0', 'What is your postcode?'], ['cq_required_0', 'on'], ['cq_services_0', 'svc-1'],
+      ['cq_label_1', ''], ['cq_question_1', ''],
+      ['cq_label_2', 'Urgency'], ['cq_question_2', 'How urgent is it?'],
+    ]);
+    const qs = parseCallerQuestions(f);
+    expect(qs).toHaveLength(2);
+    expect(qs[0]).toEqual({ id: 'keep-me', label: 'Postcode', question: 'What is your postcode?', required: true, serviceIds: ['svc-1'] });
+    expect(qs[1]).toMatchObject({ label: 'Urgency', required: false, serviceIds: null });
+    expect(qs[1].id).toMatch(/^[0-9a-f-]{36}$/);
   });
 });

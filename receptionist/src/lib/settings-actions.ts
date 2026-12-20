@@ -9,7 +9,7 @@ import {
 } from '@/core/setup';
 import { ForbiddenError, NotFoundError } from '@/core/errors';
 import { localDateTime, addDays } from '@/core/time';
-import { parseServiceForm, parseStaffForm, hoursFrom } from './settings-forms';
+import { parseServiceForm, parseStaffForm, hoursFrom, parseCallerQuestions } from './settings-forms';
 
 export type FormState = { ok: boolean; message: string } | null;
 
@@ -43,13 +43,21 @@ export async function saveBusinessAction(businessId: string, _: FormState, f: Fo
   const user = await getSessionUser();
   return run(async () => updateBusiness(await getDb(), user, businessId, {
     name: str(f, 'name'),
-    phoneNumber: str(f, 'phoneNumber') || null,
     minNoticeMinutes: int(f, 'minNoticeMinutes'),
     cancelNoticeMinutes: int(f, 'cancelNoticeHours') * 60,
     maxDaysAhead: int(f, 'maxDaysAhead'),
     requiresAddress: f.get('requiresAddress') === 'on',
     agentName: str(f, 'agentName'),
     greeting: str(f, 'greeting') || null,
+  }));
+}
+
+export async function savePhoneAction(businessId: string, _: FormState, f: FormData): Promise<FormState> {
+  const user = await getSessionUser();
+  return run(async () => updateBusiness(await getDb(), user, businessId, {
+    phoneNumber: str(f, 'phoneNumber') || null,
+    voiceId: str(f, 'voiceId') || null,
+    callerQuestions: parseCallerQuestions(f),
   }));
 }
 

@@ -8,6 +8,7 @@ import {
   createBusiness, upsertService, upsertStaff, setOpeningHours, addClosure, removeClosure, setFaqs, createUser, updateBusiness,
 } from './setup';
 import { ForbiddenError, NotFoundError } from './errors';
+import { ValidationError } from './setup';
 import type { SessionUser } from './access';
 
 const founder: SessionUser = { id: 'f', role: 'founder', businessId: null };
@@ -77,5 +78,48 @@ describe('setup', () => {
     await expect(updateBusiness(db, ownerOf(s.biz.id), s.biz.id, { minNoticeMinutes: 0 })).rejects.toBeInstanceOf(ForbiddenError);
     const u = await updateBusiness(db, ownerOf(s.biz.id), s.biz.id, { notificationPrefs: { sms: false, email: true, weeklyReport: true } });
     expect(u.notificationPrefs.sms).toBe(false);
+  });
+
+  describe('phone settings', () => {
+    it('stores the phone number in +44 format', async () => {
+      const db = await createTestDb();
+      const s = await seedSalon(db);
+      const b = await updateBusiness(db, founder, s.biz.id, { phoneNumber: '01632 960001' });
+      expect(b.phoneNumber).toBe('+441632960001');
+    });
+
+    it('refuses a number another business already uses', async () => {
+      const db = await createTestDb();
+      const a = await seedSalon(db, 'a');
+      const b = await seedSalon(db, 'b');
+      await updateBusiness(db, founder, a.biz.id, { phoneNumber: '+441632960001' });
+      await expect(updateBusiness(db, founder, b.biz.id, { phoneNumber: '01632960001' }))
+        .rejects.toThrow(new ValidationError('That number is already used by another business'));
+    });
+
+    it('refuses a number that is not a UK number', async () => {
+      const db = await createTestDb();
+      const s = await seedSalon(db);
+      await expect(updateBusiness(db, founder, s.biz.id, { phoneNumber: 'abc' }))
+        .rejects.toThrow(new ValidationError('Phone number is not a valid UK number'));
+    });
+
+    it('saves caller questions but refuses services from another business', async () => {
+      const db = await createTestDb();
+      const s = await seedSalon(db, 'a');
+      const other = await seedSalon(db, 'b');
+      const q = { id: 'q1', label: 'Postcode', question: 'What is your postcode?', required: true, serviceIds: [s.cut.id] };
+      const b = await updateBusiness(db, founder, s.biz.id, { callerQuestions: [q], voiceId: 'v-1' });
+      expect(b.callerQuestions).toEqual([q]);
+      expect(b.voiceId).toBe('v-1');
+      await expect(updateBusiness(db, founder, s.biz.id, { callerQuestions: [{ ...q, serviceIds: [other.cut.id] }] }))
+        .rejects.toBeInstanceOf(ValidationError);
+    });
+
+    it('an owner cannot change caller questions', async () => {
+      const db = await createTestDb();
+      const s = await seedSalon(db);
+      await expect(updateBusiness(db, ownerOf(s.biz.id), s.biz.id, { callerQuestions: [] })).rejects.toBeInstanceOf(ForbiddenError);
+    });
   });
 });

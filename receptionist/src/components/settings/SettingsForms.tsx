@@ -1,8 +1,9 @@
 import { ActionForm } from '@/components/ActionForm';
 import {
   saveBusinessAction, saveNotificationsAction, saveServiceAction, saveStaffAction, saveOpeningHoursAction,
-  addClosureAction, removeClosureAction, saveFaqsAction, createUserAction,
+  addClosureAction, removeClosureAction, saveFaqsAction, createUserAction, savePhoneAction,
 } from '@/lib/settings-actions';
+import { MAX_CALLER_QUESTIONS } from '@/lib/settings-forms';
 import type { Settings } from '@/core/settings';
 import { WEEKDAYS, formatShortDate, localDate, addDays } from '@/core/time';
 
@@ -38,7 +39,6 @@ export function SettingsForms({ s, founder }: Props) {
           <h2>Business details</h2>
           <ActionForm action={bind(saveBusinessAction) as never}>
             <label>Name<input id="biz-name" name="name" defaultValue={s.business.name} required /></label>
-            <label>Phone number (the AI line)<input id="biz-phone" name="phoneNumber" defaultValue={s.business.phoneNumber ?? ''} placeholder="Set up in plan 2" /></label>
             <div className="row">
               <label>Minimum notice (minutes)<input id="biz-min" name="minNoticeMinutes" type="number" min={0} defaultValue={s.business.minNoticeMinutes} /></label>
               <label>Cancellation notice (hours)<input id="biz-cancel" name="cancelNoticeHours" type="number" min={0} defaultValue={s.business.cancelNoticeMinutes / 60} /></label>
@@ -47,6 +47,34 @@ export function SettingsForms({ s, founder }: Props) {
             <label className="row" style={{ display: 'flex' }}><input id="biz-addr" name="requiresAddress" type="checkbox" style={{ width: 'auto' }} defaultChecked={s.business.requiresAddress} /> Ask callers for their address</label>
             <label>Agent name<input id="biz-agent" name="agentName" defaultValue={s.business.agentName} /></label>
             <label>Greeting (leave blank for the standard one)<textarea id="biz-greeting" name="greeting" rows={2} defaultValue={s.business.greeting ?? ''} /></label>
+          </ActionForm>
+        </section>
+      )}
+      {founder && (
+        <section className="card" id="phone">
+          <h2>Phone</h2>
+          <ActionForm action={bind(savePhoneAction) as never}>
+            <label>Phone number (the AI line)<input id="phone-number" name="phoneNumber" defaultValue={s.business.phoneNumber ?? ''} placeholder="+44…" /></label>
+            <label>Voice id (from the voice library)<input id="phone-voice" name="voiceId" defaultValue={s.business.voiceId ?? ''} placeholder="Standard British voice" /></label>
+            <h3 style={{ margin: '8px 0 0' }}>Questions to ask callers</h3>
+            <p className="muted" style={{ margin: 0 }}>The answers appear on the booking and the job sheet. Leave services empty to ask for every service.</p>
+            {[...s.business.callerQuestions, ...Array.from({ length: 4 }, () => null)].slice(0, MAX_CALLER_QUESTIONS).map((q, i) => (
+              <fieldset key={q?.id ?? `new-${i}`} className="stack" style={{ gap: 6, border: '1px solid var(--line, #ddd)', borderRadius: 8, padding: 10 }}>
+                {q && <input type="hidden" name={`cq_id_${i}`} value={q.id} />}
+                <div className="row">
+                  <label>Label<input id={`cq-label-${i}`} name={`cq_label_${i}`} defaultValue={q?.label ?? ''} placeholder="Postcode" /></label>
+                  <label style={{ flex: 2 }}>Question<input id={`cq-question-${i}`} name={`cq_question_${i}`} defaultValue={q?.question ?? ''} placeholder="What's your postcode?" /></label>
+                </div>
+                <div className="row">
+                  <label className="row" style={{ display: 'flex' }}><input id={`cq-required-${i}`} name={`cq_required_${i}`} type="checkbox" style={{ width: 'auto' }} defaultChecked={q?.required ?? false} /> Required</label>
+                  <label>Only for these services
+                    <select id={`cq-services-${i}`} name={`cq_services_${i}`} multiple defaultValue={q?.serviceIds ?? []}>
+                      {s.services.map((svc) => <option key={svc.id} value={svc.id}>{svc.name}</option>)}
+                    </select>
+                  </label>
+                </div>
+              </fieldset>
+            ))}
           </ActionForm>
         </section>
       )}
