@@ -12,7 +12,8 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "typecheck": "tsc --noEmit",
-    "summaries:retry": "tsx scripts/retry-summaries.ts"
+    "summaries:retry": "tsx scripts/retry-summaries.ts",
+    "sim-call": "tsx scripts/sim-call.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.23.0",

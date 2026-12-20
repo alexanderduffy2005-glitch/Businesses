@@ -40,6 +40,20 @@ describe('call actions', () => {
     expect((await callRow(ctx)).actions).toEqual([{ kind: 'booked', bookingId: b.id }]);
   });
 
+  it('links a first-time caller to the call once they book or leave a message', async () => {
+    const { db, s, ctx } = await setup();
+    expect((await callRow(ctx)).clientId).toBeNull();
+    await runAction(ctx, 'book', { serviceId: s.cut.id, staffId: s.sarah.id, startsAt: '2027-01-05T10:00:00.000Z', name: 'Priya Patel' });
+    const [b] = await db.select().from(bookings).where(eq(bookings.callId, ctx.active.call.id));
+    expect((await callRow(ctx)).clientId).toBe(b.clientId);
+
+    const w = await setup('+447700900888');
+    await runAction(w.ctx, 'take_message', { name: 'Ali', message: 'Call me' });
+    const [item] = await w.db.select().from(inboxItems);
+    expect(item.clientId).toBeTruthy();
+    expect((await callRow(w.ctx)).clientId).toBe(item.clientId);
+  });
+
   it('tells the agent when the time has just gone', async () => {
     const { s, ctx } = await setup();
     await addBooking(ctx.db, s, new Date('2027-01-05T10:00:00Z'), { source: 'owner' });

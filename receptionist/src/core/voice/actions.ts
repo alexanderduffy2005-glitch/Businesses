@@ -1,8 +1,8 @@
 /** What the phone agent can ask the server to do mid-call. Always for the business whose number was dialled. */
-import { and, eq, gte, lt, sql } from 'drizzle-orm';
+import { and, eq, gte, isNull, lt, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '@/db/client';
-import { bookings, businesses, clients, inboxItems, services, staff, type Client } from '@/db/schema';
+import { bookings, businesses, calls, clients, inboxItems, services, staff, type Client } from '@/db/schema';
 import { findSlots, createBooking, rescheduleBooking, cancelBooking } from '../bookings';
 import { findOrCreateClient, InvalidPhoneError } from '../clients';
 import { NotFoundError, RuleError, SlotTakenError, type RuleCode } from '../errors';
@@ -61,6 +61,11 @@ async function clientForInbox(ctx: ActionContext, name?: string): Promise<string
   return (await findOrCreateClient(ctx.db, ctx.active.businessId, { phone, name: name ?? '' })).id;
 }
 
+/** A first-time caller has no client when the call starts; link the one created during the call. */
+async function linkCaller(ctx: ActionContext, clientId: string) {
+  await ctx.db.update(calls).set({ clientId }).where(and(eq(calls.id, ctx.active.call.id), isNull(calls.clientId)));
+}
+
 type Upcoming = { bookingId: string; service: string; staffName: string; startsAt: Date; clientName: string };
 
 async function upcoming(ctx: ActionContext, where: ReturnType<typeof and>): Promise<Upcoming[]> {
@@ -115,6 +120,7 @@ const HANDLERS: Handlers = {
       clientId: client.id, serviceId: a.serviceId, staffId: a.staffId, startsAt: a.startsAt, source: 'ai', actor: 'ai',
       callId: ctx.active.call.id, clientNotes: a.notes ?? null, callerAnswers: a.answers ?? {}, now: ctx.now,
     });
+    await linkCaller(ctx, client.id);
     await recordAction(ctx.db, ctx.active.call.id, { kind: 'booked', bookingId: b.id });
     return { ok: true, say: `Booked for ${spokenTime(b.startsAt)}.`, data: { bookingId: b.id } };
   },
@@ -156,6 +162,7 @@ const HANDLERS: Handlers = {
 async function inbox(ctx: ActionContext, kind: 'message' | 'lead' | 'callback', name: string | undefined, body: string,
   data: Record<string, string>, action: 'message' | 'lead' | 'callback', say: string): Promise<ActionResult> {
   const clientId = await clientForInbox(ctx, name);
+  if (clientId) await linkCaller(ctx, clientId);
   const [item] = await ctx.db.insert(inboxItems).values({
     businessId: ctx.active.businessId, callId: ctx.active.call.id, clientId, kind, body, data: name ? { ...data, name } : data,
   }).returning();
