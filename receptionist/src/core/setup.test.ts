@@ -1,0 +1,81 @@
+import { describe, it, expect } from 'vitest';
+import { eq } from 'drizzle-orm';
+import bcrypt from 'bcryptjs';
+import { createTestDb } from '@/test/db';
+import { seedSalon } from '@/test/fixtures';
+import { services, staffHours, staffServices, users, openingHours } from '@/db/schema';
+import {
+  createBusiness, upsertService, upsertStaff, setOpeningHours, addClosure, removeClosure, setFaqs, createUser, updateBusiness,
+} from './setup';
+import { ForbiddenError, NotFoundError } from './errors';
+import type { SessionUser } from './access';
+
+const founder: SessionUser = { id: 'f', role: 'founder', businessId: null };
+const ownerOf = (businessId: string): SessionUser => ({ id: 'o', role: 'owner', businessId });
+const staffOf = (businessId: string): SessionUser => ({ id: 's', role: 'staff', businessId });
+
+describe('setup', () => {
+  it('owner cannot edit a locked service but can edit an unlocked one', async () => {
+    const db = await createTestDb();
+    const s = await seedSalon(db);
+    await db.update(services).set({ locked: true }).where(eq(services.id, s.cut.id));
+    await expect(upsertService(db, ownerOf(s.biz.id), s.biz.id, { id: s.cut.id, name: 'Cheap cut', durationMinutes: 60, bufferMinutes: 0, priceText: '£1' }))
+      .rejects.toBeInstanceOf(ForbiddenError);
+    const t = await upsertService(db, ownerOf(s.biz.id), s.biz.id, { id: s.trim.id, name: 'Beard trim', durationMinutes: 30, bufferMinutes: 5, priceText: '£20' });
+    expect(t.priceText).toBe('£20');
+    await expect(upsertService(db, ownerOf(s.biz.id), s.biz.id, { name: 'New', durationMinutes: 30, bufferMinutes: 0, priceText: '', locked: true }))
+      .rejects.toBeInstanceOf(ForbiddenError);
+  });
+
+  it('rejects opening hours that close before they open', async () => {
+    const db = await createTestDb();
+    const s = await seedSalon(db);
+    await expect(setOpeningHours(db, founder, s.biz.id, [{ weekday: 0, opens: '17:00', closes: '09:00' }])).rejects.toThrow(/close after/i);
+    await setOpeningHours(db, founder, s.biz.id, [{ weekday: 0, opens: '10:00', closes: '16:00' }]);
+    expect(await db.select().from(openingHours).where(eq(openingHours.businessId, s.biz.id))).toHaveLength(1);
+  });
+
+  it('creates unique slugs for two businesses with the same name', async () => {
+    const db = await createTestDb();
+    const a = await createBusiness(db, founder, { name: "Sam's Barbers" });
+    const b = await createBusiness(db, founder, { name: "Sam's Barbers" });
+    expect(a.slug).toBe('sams-barbers');
+    expect(b.slug).toBe('sams-barbers-2');
+  });
+
+  it('only the founder creates businesses and users', async () => {
+    const db = await createTestDb();
+    const s = await seedSalon(db);
+    await expect(createBusiness(db, ownerOf(s.biz.id), { name: 'X' })).rejects.toBeInstanceOf(ForbiddenError);
+    const u = await createUser(db, founder, { email: 'Owner@Example.com', name: 'Olu', role: 'owner', businessId: s.biz.id, password: 'long-enough' });
+    expect(u.email).toBe('owner@example.com');
+    const [row] = await db.select().from(users).where(eq(users.id, u.id));
+    expect(await bcrypt.compare('long-enough', row.passwordHash)).toBe(true);
+  });
+
+  it('staff users cannot change settings; other businesses are not found', async () => {
+    const db = await createTestDb();
+    const a = await seedSalon(db, 'a');
+    const b = await seedSalon(db, 'b');
+    await expect(setFaqs(db, staffOf(a.biz.id), a.biz.id, [])).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(setFaqs(db, ownerOf(a.biz.id), b.biz.id, [])).rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  it('upsertStaff replaces services and hours', async () => {
+    const db = await createTestDb();
+    const s = await seedSalon(db);
+    await upsertStaff(db, founder, s.biz.id, { id: s.sarah.id, name: 'Sarah K', serviceIds: [s.trim.id], hours: [{ weekday: 2, starts: '10:00', ends: '14:00' }] });
+    expect((await db.select().from(staffServices).where(eq(staffServices.staffId, s.sarah.id))).map((x) => x.serviceId)).toEqual([s.trim.id]);
+    expect(await db.select().from(staffHours).where(eq(staffHours.staffId, s.sarah.id))).toHaveLength(1);
+  });
+
+  it('closures can be added and removed; owners may only change notification preferences', async () => {
+    const db = await createTestDb();
+    const s = await seedSalon(db);
+    const c = await addClosure(db, ownerOf(s.biz.id), s.biz.id, { staffId: null, startsAt: new Date('2027-12-25T00:00:00Z'), endsAt: new Date('2027-12-27T00:00:00Z'), reason: 'Christmas' });
+    await removeClosure(db, ownerOf(s.biz.id), s.biz.id, c.id);
+    await expect(updateBusiness(db, ownerOf(s.biz.id), s.biz.id, { minNoticeMinutes: 0 })).rejects.toBeInstanceOf(ForbiddenError);
+    const u = await updateBusiness(db, ownerOf(s.biz.id), s.biz.id, { notificationPrefs: { sms: false, email: true, weeklyReport: true } });
+    expect(u.notificationPrefs.sms).toBe(false);
+  });
+});

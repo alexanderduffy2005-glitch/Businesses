@@ -1,0 +1,84 @@
+:root {
+  color-scheme: light dark;
+  --green: #00463c; --green-2: #0b5a4e; --lime: #e6f5c8; --coral: #ff6f59;
+  --bg: light-dark(#ffffff, #0f1513);
+  --panel: light-dark(#f4f7f5, #17201d);
+  --ink: light-dark(#10201c, #e8f0ec);
+  --mute: light-dark(#52625d, #9fb0aa);
+  --line: light-dark(#d8e2dd, #2a3833);
+  --accent: light-dark(#00463c, #e6f5c8);
+  --on-accent: light-dark(#ffffff, #00463c);
+  --block: light-dark(#d9efe6, #1f3a33);
+  --block-ai: light-dark(#e6f5c8, #2c3d1c);
+}
+* { box-sizing: border-box; min-width: 0; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 Inter, system-ui, -apple-system, "Segoe UI", sans-serif; }
+h1, h2, h3 { font-family: "Inter Tight", Inter, system-ui, sans-serif; line-height: 1.1; margin: 0 0 12px; }
+h1 { font-size: 28px; } h2 { font-size: 20px; } h3 { font-size: 16px; }
+a { color: var(--accent); }
+button, .btn { font: 600 15px Inter, system-ui, sans-serif; min-height: 40px; padding: 8px 16px; border-radius: 10px; border: 1.5px solid var(--line); background: var(--bg); color: var(--ink); cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; }
+button.primary, .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+button.danger { border-color: var(--coral); color: var(--coral); }
+button.danger.confirm { background: var(--coral); color: #fff; }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px solid var(--coral); outline-offset: 2px; }
+input, select, textarea { font: 16px Inter, system-ui, sans-serif; padding: 9px 11px; border: 1.5px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--ink); width: 100%; }
+label { display: grid; gap: 4px; font-size: 14px; font-weight: 500; color: var(--mute); }
+table { width: 100%; border-collapse: collapse; font-size: 15px; }
+th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--line); }
+th { font-size: 13px; color: var(--mute); font-weight: 600; }
+.tag { display: inline-block; font-size: 13px; font-weight: 600; padding: 2px 8px; border-radius: 6px; background: var(--block); }
+.tag.ai { background: var(--block-ai); }
+.muted { color: var(--mute); }
+.error { color: var(--coral); font-weight: 600; }
+.stack { display: grid; gap: 12px; }
+.row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
+.note { font-size: 13px; color: var(--mute); }
+
+/* App shell */
+.shell { display: grid; grid-template-columns: 220px minmax(0, 1fr); min-height: 100vh; }
+.side { background: var(--green); color: #fff; padding: 20px 14px; display: flex; flex-direction: column; gap: 4px; }
+.side .brand { font: 700 18px "Inter Tight", Inter, sans-serif; margin: 0 8px 18px; color: var(--lime); }
+.side a { color: #fff; text-decoration: none; padding: 10px 12px; border-radius: 10px; font-weight: 500; }
+.side a[aria-current="page"], .side a:hover { background: var(--green-2); }
+.side .foot { margin-top: auto; font-size: 13px; color: var(--lime); padding: 0 8px; }
+.side .foot button { background: transparent; color: #fff; border-color: #ffffff55; min-height: 34px; padding: 4px 10px; margin-top: 8px; }
+.main { padding: 24px; min-width: 0; }
+@media (max-width: 760px) {
+  .shell { grid-template-columns: 1fr; }
+  .side { flex-direction: row; flex-wrap: wrap; padding: 10px; }
+  .side .brand { width: 100%; margin: 4px 8px 6px; }
+  .side .foot { width: 100%; margin-top: 6px; }
+  .main { padding: 16px; }
+}
+
+/* Login */
+.login { min-height: 100vh; display: grid; place-items: center; background: var(--green); padding: 16px; }
+.login form { background: var(--bg); padding: 28px; border-radius: 18px; width: min(400px, 100%); display: grid; gap: 14px; }
+
+/* Calendar */
+.cal-screen { display: grid; gap: 20px; }
+.cal-screen.with-aside { grid-template-columns: minmax(0, 1fr) minmax(300px, 380px); align-items: start; }
+@media (max-width: 1100px) { .cal-screen.with-aside { grid-template-columns: 1fr; } .cal-aside { order: -1; } }
+.cal-aside { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow: auto; }
+.cal-toolbar { gap: 12px; }
+.cal { --cols: 1; --hours: 10; border: 1px solid var(--line); border-radius: 14px; overflow: auto; background: var(--bg); }
+.cal-head, .cal-body { display: grid; grid-template-columns: 56px repeat(var(--cols), minmax(120px, 1fr)); min-width: calc(56px + var(--cols) * 120px); }
+.cal-head { position: sticky; top: 0; z-index: 2; background: var(--panel); border-bottom: 1px solid var(--line); }
+.cal-colname { padding: 10px; font-weight: 600; text-align: center; color: var(--ink); text-decoration: none; }
+.cal-body { height: calc(var(--hours) * 64px); }
+.cal-times div { height: 64px; font-size: 12px; color: var(--mute); text-align: right; padding: 2px 6px 0 0; }
+.cal-col { position: relative; border-left: 1px solid var(--line); background-image: repeating-linear-gradient(to bottom, transparent 0 63px, var(--line) 63px 64px); }
+.cal-empty { position: absolute; left: 0; right: 0; }
+.cal-empty:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.cal-block { position: absolute; left: 4px; right: 4px; z-index: 1; display: flex; flex-direction: column; overflow: hidden; padding: 4px 8px; border-radius: 8px; background: var(--block); border-left: 4px solid var(--accent); color: var(--ink); text-decoration: none; font-size: 13px; line-height: 1.3; }
+.cal-block.ai { background: var(--block-ai); }
+.cal-block strong { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cal-block span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--mute); }
+.cal-block:hover { filter: brightness(0.97); box-shadow: 0 2px 8px #0002; }
+.cal.week .cal-block { font-size: 12px; }
+.scroll { overflow-x: auto; }
+.cal.week .cal-block { left: auto; right: auto; border-right: 2px solid var(--bg); }
+.cal-block.short { flex-direction: row; gap: 6px; align-items: center; padding-block: 0; }
+.cal-block.short strong { font-size: 13px; }

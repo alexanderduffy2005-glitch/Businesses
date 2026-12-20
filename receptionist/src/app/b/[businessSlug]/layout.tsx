@@ -1,0 +1,32 @@
+import Link from 'next/link';
+import { requireBusiness } from '@/lib/session';
+import { NavLinks } from '@/components/NavLinks';
+import { SignOut } from '@/components/SignOut';
+import { can } from '@/core/access';
+
+export default async function BusinessLayout({ children, params }: { children: React.ReactNode; params: Promise<{ businessSlug: string }> }) {
+  const { businessSlug } = await params;
+  const { user, business } = await requireBusiness(businessSlug);
+  const base = `/b/${business.slug}`;
+  const links = [
+    { href: `${base}/calendar`, label: 'Calendar' },
+    ...(can(user, 'viewCalls') ? [{ href: `${base}/calls`, label: 'Calls' }] : []),
+    { href: `${base}/inbox`, label: 'Inbox' },
+    { href: `${base}/clients`, label: 'Clients' },
+    ...(can(user, 'editSettings') ? [{ href: `${base}/settings`, label: 'Settings' }] : []),
+  ];
+  return (
+    <div className="shell">
+      <nav className="side" aria-label="Main">
+        <div className="brand">{business.name}</div>
+        <NavLinks links={links} />
+        <div className="foot">
+          {user.role === 'founder' && <Link href="/admin" style={{ padding: 0, color: 'var(--lime)' }}>← All businesses</Link>}
+          <div>{user.name}</div>
+          <SignOut />
+        </div>
+      </nav>
+      <main className="main">{children}</main>
+    </div>
+  );
+}
