@@ -102,6 +102,11 @@ describe('call actions', () => {
     const b = await addBooking(db, s, new Date('2027-01-08T10:00:00Z'));
     const r = await runAction(ctx, 'find_my_bookings', { name: 'emma clarke', date: '2027-01-08' });
     expect((r as { data: { bookingId: string }[] }).data.map((x) => x.bookingId)).toEqual([b.id]);
+    // The caller is not verified by phone, so nothing about what the booking is for (it may be medical).
+    const said = JSON.stringify(r);
+    expect(said).not.toContain('Cut & colour');
+    expect(said).not.toContain('Sarah');
+    expect(said).toContain('10:00');
   });
 
   it('takes a message linked to the call', async () => {

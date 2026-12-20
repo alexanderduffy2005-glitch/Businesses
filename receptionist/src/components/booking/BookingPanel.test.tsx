@@ -46,11 +46,17 @@ describe('BookingPanel', () => {
     expect(screen.getByText('Patch test')).toBeInTheDocument();
   });
 
-  it('shows the caller’s answers to everyone, but not the job sheet to staff', () => {
-    render(<BookingPanel booking={{ ...base, call: null, callHidden: true, callerAnswers: { Postcode: 'SW4 7QR' } }} {...actions} closeHref="/x" />);
+  it('shows the caller’s answers to owners', () => {
+    render(<BookingPanel booking={{ ...base, callerAnswers: { Postcode: 'SW4 7QR' } }} {...actions} closeHref="/x" />);
     expect(screen.getByText('Caller’s answers')).toBeInTheDocument();
     expect(screen.getByText('Postcode')).toBeInTheDocument();
     expect(screen.getByText('SW4 7QR')).toBeInTheDocument();
+  });
+
+  it('hides the caller’s answers and job sheet from staff, as they can hold health details', () => {
+    render(<BookingPanel booking={{ ...base, call: null, callHidden: true, callerAnswers: { Postcode: 'SW4 7QR' } }} {...actions} closeHref="/x" />);
+    expect(screen.queryByText('Caller’s answers')).toBeNull();
+    expect(screen.queryByText('SW4 7QR')).toBeNull();
     expect(screen.queryByRole('region', { name: 'Job sheet' })).toBeNull();
     expect(screen.queryByText('Transcript')).toBeNull();
   });

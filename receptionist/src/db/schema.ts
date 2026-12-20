@@ -143,9 +143,15 @@ export const calls = pgTable('calls', {
   jobSheet: jsonb('job_sheet').$type<JobSheet>(),
   summaryStatus: summaryStatusEnum('summary_status').notNull().default('none'),
   summaryAttempts: integer('summary_attempts').notNull().default(0),
+  /** When a writer took the call; another may take it only once this is old (the first died). */
+  summaryClaimedAt: tz('summary_claimed_at'),
+  /** Answers already given to the agent's tool calls, by Vapi's tool call id, so a repeated request is not run twice. */
+  toolResults: jsonb('tool_results').$type<Record<string, unknown>>().notNull().default({}),
   summary: text('summary'),
   transcript: jsonb('transcript').$type<TranscriptLine[]>(),
   recordingPath: text('recording_path'),
+  /** Vapi's address for the recording, kept until the copy succeeds. */
+  recordingUrl: text('recording_url'),
   createdAt: createdAt(),
 }, (t) => [index('calls_business_started').on(t.businessId, t.startedAt)]);
 

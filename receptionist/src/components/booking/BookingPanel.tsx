@@ -14,7 +14,7 @@ export type PanelBooking = {
     id: string; startedAt: Date; summary: string | null; transcript: TranscriptLine[] | null; hasRecording: boolean; durationSeconds: number;
     jobSheet: Sheet | null; summaryStatus: 'none' | 'pending' | 'done' | 'failed';
   } | null;
-  /** Answers to the business's caller questions; booking details, so shown to everyone who can see the booking. */
+  /** Answers to the business's caller questions. Like calls, they can hold health details, so only viewCalls users get them. */
   callerAnswers: Record<string, string>;
   /** True when this viewer may not see call details (staff logins). */
   callHidden?: boolean;
@@ -55,7 +55,7 @@ export function BookingPanel({ booking: b, cancel, saveNotes, closeHref, resched
         {b.address && <><br />{b.address}</>}
       </p>
       {b.clientNotes && <p style={{ margin: 0 }}><strong>Caller&apos;s note:</strong> {b.clientNotes}</p>}
-      {Object.values(b.callerAnswers).some((v) => v?.trim()) && (
+      {!b.callHidden && Object.values(b.callerAnswers).some((v) => v?.trim()) && (
         <div><strong>Caller’s answers</strong><Answers answers={b.callerAnswers} /></div>
       )}
 

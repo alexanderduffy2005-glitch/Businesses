@@ -46,7 +46,9 @@ describe('agent instructions', () => {
     expect(a.server.headers['x-vapi-secret']).toBe('sh');
     expect(a.model.model).toBe('claude-sonnet-5');
     await db.update(businesses).set({ greeting: 'Hello, Salon here.' }).where(eq(businesses.id, s.biz.id));
-    expect(buildAssistant(await getSettings(db, s.biz.id), now, opts).firstMessage).toBe('Hello, Salon here.');
+    expect(buildAssistant(await getSettings(db, s.biz.id), now, opts).firstMessage).toBe('Hello, Salon here. Just so you know, calls are recorded.');
+    await db.update(businesses).set({ greeting: 'Hello, this call is recorded for training.' }).where(eq(businesses.id, s.biz.id));
+    expect(buildAssistant(await getSettings(db, s.biz.id), now, opts).firstMessage).toBe('Hello, this call is recorded for training.');
   });
 
   it('offer a closed list of tools', () => {

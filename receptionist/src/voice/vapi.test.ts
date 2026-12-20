@@ -2,7 +2,7 @@ import { describe, it, expect, afterEach, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { createTestDb } from '@/test/db';
 import { seedSalon } from '@/test/fixtures';
-import { businesses, calls } from '@/db/schema';
+import { businesses, calls, inboxItems } from '@/db/schema';
 import { BasicJobSheetWriter } from '@/core/voice/job-sheet';
 import type { RecordingStore } from '@/core/voice/recordings';
 import { parseVapi, checkSecret, handleVoice } from './vapi';
@@ -98,6 +98,17 @@ describe('handleVoice', () => {
     expect(results[1].error).toBeTruthy();
   });
 
+  it('runs a repeated tool call once and gives the same answer', async () => {
+    const { db, post } = await setup();
+    const msg = { type: 'tool-calls', ...base, toolCallList: [
+      { id: 'same', type: 'function', function: { name: 'take_message', arguments: JSON.stringify({ name: 'Tom', message: 'Call me' }) } },
+    ] };
+    const a = await (await post(msg)).json();
+    const b = await (await post(msg)).json();
+    expect(b).toEqual(a);
+    expect(await db.select().from(inboxItems)).toHaveLength(1);
+  });
+
   it('summarises a call once even if the report arrives twice', async () => {
     const { db, post, deferred } = await setup();
     const report = { type: 'end-of-call-report', ...base, endedReason: 'assistant-ended-call', endedAt: '2027-01-04T08:01:00.000Z',
@@ -109,5 +120,6 @@ describe('handleVoice', () => {
     const [c] = await db.select().from(calls);
     expect(c.summaryStatus).toBe('done');
     expect(c.recordingPath).toBe(`${c.id}.mp3`);
+    expect(c.recordingUrl).toBe('https://r.test/a.mp3');
   });
 });

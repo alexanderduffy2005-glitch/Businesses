@@ -1,7 +1,7 @@
 /** Call recordings, copied from the phone service into our own storage after each call. */
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { eq } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull } from 'drizzle-orm';
 import type { Db } from '@/db/client';
 import { calls } from '@/db/schema';
 import { can, resolveBusinessId, type SessionUser } from '../access';
@@ -40,6 +40,15 @@ export async function copyRecording(db: Db, callId: string, url: string, store: 
     console.error(`recording for call ${callId} not copied`, e);
     return false;
   }
+}
+
+/** Copies recordings that were missed (the server restarted, or Vapi's link failed once). Returns how many were copied. */
+export async function retryMissingRecordings(db: Db, store: RecordingStore, fetchFn: typeof fetch = fetch): Promise<number> {
+  const rows = await db.select({ id: calls.id, url: calls.recordingUrl }).from(calls)
+    .where(and(isNotNull(calls.recordingUrl), isNull(calls.recordingPath)));
+  let n = 0;
+  for (const r of rows) if (r.url && await copyRecording(db, r.id, r.url, store, fetchFn)) n++;
+  return n;
 }
 
 /** The recording bytes if this user may hear this call, otherwise null. */

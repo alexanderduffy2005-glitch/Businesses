@@ -128,13 +128,17 @@ const HANDLERS: Handlers = {
   async find_my_bookings(ctx, a) {
     const own = await callerClient(ctx);
     let rows = own ? await upcoming(ctx, and(eq(bookings.clientId, own.id))) : [];
-    if (!rows.length && a.name && a.date) {
+    const byPhone = rows.length > 0;
+    if (!byPhone && a.name && a.date) {
       rows = await upcoming(ctx, and(
         sql`lower(${clients.name}) = ${a.name.trim().toLowerCase()}`,
         gte(bookings.startsAt, localDateTime(a.date)), lt(bookings.startsAt, localDateTime(addDays(a.date, 1))),
       ));
     }
-    const data = rows.map((r) => ({ bookingId: r.bookingId, service: r.service, spoken: `${r.service} on ${spokenTime(r.startsAt)} with ${r.staffName}`, name: r.clientName }));
+    // Found by name alone the caller is not verified, so say only the time: what it is for may be medical.
+    const data = rows.map((r) => byPhone
+      ? { bookingId: r.bookingId, service: r.service, spoken: `${r.service} on ${spokenTime(r.startsAt)} with ${r.staffName}`, name: r.clientName }
+      : { bookingId: r.bookingId, spoken: `A booking on ${spokenTime(r.startsAt)}` });
     return { ok: true, say: data.length ? data.map((d) => d.spoken).join('; ') : 'No upcoming bookings found.', data };
   },
 

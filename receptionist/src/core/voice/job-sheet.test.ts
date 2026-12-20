@@ -55,7 +55,29 @@ describe('job sheet', () => {
     expect(c.summary).toBe(sheet.headline);
     expect(c.summaryStatus).toBe('done');
     expect((await db.select().from(outbox).where(eq(outbox.kind, 'call.summarised'))).map((r) => r.payload)).toEqual([{ callId }]);
-    expect((await db.select().from(inboxItems))[0].body).toBe(`${sheet.headline}\n${sheet.wants}`);
+    // The caller's own message stays as it was: staff can read the inbox, and the sheet can hold call details.
+    expect((await db.select().from(inboxItems))[0].body).toBe('Call me');
+  });
+
+  it('never runs two writers for the same call at once', async () => {
+    const { db, callId } = await endedCall(book);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    let started = 0;
+    const slow: JobSheetWriter = { write: async () => { started++; await gate; return sheet; } };
+    const first = summariseCall(db, callId, slow);
+    await vi.waitFor(() => expect(started).toBe(1));
+    expect(await summariseCall(db, callId, slow)).toBe('skipped');
+    expect(await retryPendingSummaries(db, slow)).toBe(0);
+    release();
+    expect(await first).toBe('done');
+    expect(await db.select().from(outbox).where(eq(outbox.kind, 'call.summarised'))).toHaveLength(1);
+  });
+
+  it('lets the retry script take over a run that died part way', async () => {
+    const { db, callId } = await endedCall(book);
+    await db.update(calls).set({ summaryClaimedAt: new Date(Date.now() - 11 * 60_000), summaryAttempts: 1 }).where(eq(calls.id, callId));
+    expect(await summariseCall(db, callId, new Stub())).toBe('done');
   });
 
   it('marks a failed summary and stops retrying after three attempts', async () => {

@@ -108,12 +108,18 @@ export type AssistantConfig = {
   server: { url: string; headers: { 'x-vapi-secret': string } };
 };
 
+/** The business's own greeting, or the standard one. Either way the caller hears that the call is recorded. */
+function greeting(own: string | null, name: string, agentName: string) {
+  if (!own?.trim()) return `Hi, thanks for calling ${name}, this is ${agentName}. Just so you know, calls are recorded. How can I help?`;
+  return /record/i.test(own) ? own : `${own.trim()} Just so you know, calls are recorded.`;
+}
+
 export function buildAssistant(st: Settings, now: Date, opts: { serverUrl: string; secret: string; model: string }): AssistantConfig {
   const b = st.business;
   const server = { url: opts.serverUrl, headers: { 'x-vapi-secret': opts.secret } as { 'x-vapi-secret': string } };
   return {
     name: `${b.name} receptionist`.slice(0, 40),
-    firstMessage: b.greeting || `Hi, thanks for calling ${b.name}, this is ${b.agentName}. Just so you know, calls are recorded. How can I help?`,
+    firstMessage: greeting(b.greeting, b.name, b.agentName),
     model: {
       provider: 'anthropic',
       model: opts.model,

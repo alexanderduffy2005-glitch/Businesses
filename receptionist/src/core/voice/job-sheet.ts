@@ -1,7 +1,7 @@
 /** The owner's job sheet for a call: what the customer wants, what needs doing, where and when. */
 import Anthropic from '@anthropic-ai/sdk';
 import { betaStandardSchemaOutputFormat } from '@anthropic-ai/sdk/helpers/beta/standard-schema';
-import { and, eq, inArray, lt, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '@/db/client';
 import {
@@ -124,24 +124,30 @@ export async function buildJobSheetInput(db: Db, callId: string): Promise<JobShe
   };
 }
 
+/** How long a writer may hold a call before another run may take it over (the first is assumed to have died). */
+export const SUMMARY_LEASE_MS = 10 * 60_000;
+
 /** Writes and stores one call's job sheet. Claims the call first, so two runs never both write it. */
 export async function summariseCall(db: Db, callId: string, writer: JobSheetWriter): Promise<'done' | 'failed' | 'skipped'> {
-  const [claimed] = await db.update(calls).set({ summaryAttempts: sql`${calls.summaryAttempts} + 1`, summaryStatus: 'pending' })
-    .where(and(eq(calls.id, callId), inArray(calls.summaryStatus, ['pending', 'failed']), lt(calls.summaryAttempts, MAX_SUMMARY_ATTEMPTS)))
-    .returning({ id: calls.id, businessId: calls.businessId, actions: calls.actions });
+  const stale = new Date(Date.now() - SUMMARY_LEASE_MS);
+  const [claimed] = await db.update(calls).set({ summaryAttempts: sql`${calls.summaryAttempts} + 1`, summaryStatus: 'pending', summaryClaimedAt: new Date() })
+    .where(and(eq(calls.id, callId), inArray(calls.summaryStatus, ['pending', 'failed']), lt(calls.summaryAttempts, MAX_SUMMARY_ATTEMPTS),
+      or(isNull(calls.summaryClaimedAt), lt(calls.summaryClaimedAt, stale))))
+    .returning({ id: calls.id, businessId: calls.businessId });
   if (!claimed) return 'skipped';
   try {
     const sheet = await writer.write(await buildJobSheetInput(db, callId));
-    await db.transaction(async (tx) => {
-      await tx.update(calls).set({ jobSheet: sheet, summary: sheet.headline, summaryStatus: 'done' }).where(eq(calls.id, callId));
-      const itemIds = claimed.actions.flatMap((a) => ('inboxItemId' in a ? [a.inboxItemId] : []));
-      if (itemIds.length) await tx.update(inboxItems).set({ body: `${sheet.headline}\n${sheet.wants}` }).where(inArray(inboxItems.id, itemIds));
-      await tx.insert(outbox).values({ businessId: claimed.businessId, kind: 'call.summarised', payload: { callId } });
+    // Inbox items keep the caller's own words: staff can read the inbox, and a job sheet can hold call details.
+    const [stored] = await db.transaction(async (tx) => {
+      const rows = await tx.update(calls).set({ jobSheet: sheet, summary: sheet.headline, summaryStatus: 'done', summaryClaimedAt: null })
+        .where(and(eq(calls.id, callId), eq(calls.summaryStatus, 'pending'))).returning({ id: calls.id });
+      if (rows.length) await tx.insert(outbox).values({ businessId: claimed.businessId, kind: 'call.summarised', payload: { callId } });
+      return rows;
     });
-    return 'done';
+    return stored ? 'done' : 'skipped';
   } catch (e) {
     console.error(`job sheet for call ${callId} failed`, e);
-    await db.update(calls).set({ summaryStatus: 'failed' }).where(eq(calls.id, callId));
+    await db.update(calls).set({ summaryStatus: 'failed', summaryClaimedAt: null }).where(eq(calls.id, callId));
     return 'failed';
   }
 }

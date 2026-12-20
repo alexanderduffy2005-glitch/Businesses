@@ -62,7 +62,7 @@ export async function endCall(db: Db, e: CallEnd): Promise<{ call: CallRow; firs
     const [call] = await tx.update(calls).set({
       status: 'ended', endedReason: e.endedReason, actions, outcome: outcomeFor(actions, e.endedReason),
       durationSeconds: Math.max(0, Math.round((e.endedAt.getTime() - e.startedAt.getTime()) / 1000)),
-      transcript: e.transcript, summaryStatus: 'pending',
+      transcript: e.transcript, recordingUrl: e.recordingUrl, summaryStatus: 'pending',
     }).where(eq(calls.id, row.id)).returning();
     return { call, firstEnd: true };
   });

@@ -1,7 +1,8 @@
 /** The only file that knows Vapi's message shapes (from @vapi-ai/server-sdk 3.0 types). Everything else uses neutral events. */
 import { timingSafeEqual } from 'node:crypto';
 import type { Db } from '@/db/client';
-import type { TranscriptLine } from '@/db/schema';
+import { calls, type TranscriptLine } from '@/db/schema';
+import { eq, sql } from 'drizzle-orm';
 import { getSettings } from '@/core/settings';
 import { buildAssistant } from '@/core/voice/agent-config';
 import { startCall, getActiveCall, endCall } from '@/core/voice/call-lifecycle';
@@ -100,6 +101,11 @@ export type VoiceDeps = {
 const NOT_SET_UP = 'This number is not set up.';
 const json = (body: unknown, status = 200) => Response.json(body, { status });
 
+async function previousResult(db: Db, callId: string, toolCallId: string): Promise<ActionResult | null> {
+  const [row] = await db.select({ results: calls.toolResults }).from(calls).where(eq(calls.id, callId));
+  return (row?.results[toolCallId] as ActionResult | undefined) ?? null;
+}
+
 export async function handleVoice(req: Request, deps: VoiceDeps): Promise<Response> {
   const secret = process.env.VAPI_WEBHOOK_SECRET;
   if (!checkSecret(req.headers.get('x-vapi-secret'), secret)) return new Response('Unauthorized', { status: 401 });
@@ -124,9 +130,15 @@ export async function handleVoice(req: Request, deps: VoiceDeps): Promise<Respon
     try { active = await getActiveCall(db, e.start); } catch (err) { console.error('voice: could not open call', err); }
     const results = [];
     for (const c of e.calls) {
-      const r: ActionResult = active
-        ? await runAction({ db, active, callerNumber: e.start.fromNumber, now: deps.now() }, c.name, c.args)
-        : { ok: false, error: NOT_SET_UP };
+      let r: ActionResult;
+      if (!active) r = { ok: false, error: NOT_SET_UP };
+      else {
+        // Vapi resends a request it thinks failed; answer a tool call it already made without running it again.
+        const before = await previousResult(db, active.call.id, c.id);
+        r = before ?? await runAction({ db, active, callerNumber: e.start.fromNumber, now: deps.now() }, c.name, c.args);
+        if (!before) await db.update(calls).set({ toolResults: sql`${calls.toolResults} || ${JSON.stringify({ [c.id]: r })}::jsonb` })
+          .where(eq(calls.id, active.call.id));
+      }
       results.push({ id: c.id, name: c.name, r });
     }
     return json(toolResultsResponse(results));
