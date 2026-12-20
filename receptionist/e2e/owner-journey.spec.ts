@@ -1,8 +1,11 @@
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { playScenario } from '../src/voice/sim';
+import { scenarios } from '../src/voice/scenarios';
 
-type Seed = { slug: string; emmaDate: string; tomDate: string; otherSlug: string; otherBookingId: string };
+type Seed = { slug: string; emmaDate: string; tomDate: string; otherSlug: string; otherBookingId: string; phoneNumber: string; otherPhoneNumber: string };
 const seed = (): Seed => JSON.parse(fs.readFileSync(path.join(__dirname, '.seed.json'), 'utf8'));
 
 async function login(page: import('@playwright/test').Page, email: string, password: string, expectSuccess = true) {
@@ -95,4 +98,33 @@ test('staff logins see the calendar but not calls or settings', async ({ page })
   await page.getByRole('link', { name: /^Emma Clarke, Cut & colour/ }).click();
   await expect(page.locator('.cal-aside').getByRole('heading', { name: 'Emma Clarke' })).toBeVisible();
   await expect(page.locator('.cal-aside').getByText('Call summary')).toHaveCount(0);
+});
+
+test('a simulated call shows its job sheet to the owner', async ({ page, baseURL }) => {
+  const s = seed();
+  const send = (body: unknown, secret: string) => fetch(`${baseURL}/api/voice/vapi`, {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-vapi-secret': secret }, body: JSON.stringify(body),
+  });
+  const played = await playScenario(scenarios.find((x) => x.name === 'new-booking')!, send,
+    { providerCallId: `e2e-${randomUUID()}`, to: s.phoneNumber, secret: 'test-secret', startedAt: new Date() });
+  expect(played.every((p) => p.status === 200)).toBe(true);
+  const booked = played.flatMap((p) => (p.body as { results?: { name: string; result?: string }[] }).results ?? []).find((r) => r.name === 'book');
+  const bookingId = (JSON.parse(booked!.result!.split('\n')[1]) as { bookingId: string }).bookingId;
+
+  await login(page, 'owner@example.com', 'owner-pass');
+  await page.goto(`/b/${s.slug}/calls`);
+  const row = page.getByRole('row').filter({ hasText: 'Jane Doe' });
+  await row.getByRole('link').click();
+  await expect(page).toHaveURL(new RegExp(`/b/${s.slug}/calls/[0-9a-f-]{36}$`));
+  const sheet = page.getByRole('region', { name: 'Job sheet' });
+  await expect(async () => {
+    await page.reload();
+    await expect(sheet).toContainText('Cut & colour', { timeout: 1000 });
+  }).toPass({ timeout: 20_000 });
+
+  await page.context().clearCookies();
+  await login(page, 'staff@example.com', 'staff-pass');
+  await page.goto(`/b/${s.slug}/calendar/booking/${bookingId}`);
+  await expect(page.getByRole('heading', { name: 'Jane Doe' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Job sheet' })).toHaveCount(0);
 });

@@ -17,6 +17,7 @@ export default defineConfig({
     url: `http://localhost:${PORT}/login`,
     timeout: 180_000,
     reuseExistingServer: false,
-    env: { DATABASE_URL: 'pglite:.data/e2e', AUTH_SECRET: 'e2e-secret-not-for-production', SEED_OUT: 'e2e/.seed.json' },
+    env: { DATABASE_URL: 'pglite:.data/e2e', AUTH_SECRET: 'e2e-secret-not-for-production', SEED_OUT: 'e2e/.seed.json',
+      VAPI_WEBHOOK_SECRET: 'test-secret', PUBLIC_BASE_URL: `http://localhost:${PORT}`, ANTHROPIC_API_KEY: '' },
   },
 });

@@ -22,19 +22,24 @@ const at = (date: string, hhmm: string) => {
   return localDateTime(date, h * 60 + m);
 };
 
+// Ofcom drama numbers: never real lines. Simulated calls (npm run sim-call) dial the first.
+const DEMO_NUMBER = '+441632960001';
+const OTHER_NUMBER = '+441632960002';
+
 async function main() {
   assertSeedAllowed(process.env.DATABASE_URL, process.argv.slice(2));
   const db = await connect();
   const hash = (p: string) => bcrypt.hash(p, 10);
 
   const [biz] = await db.insert(businesses).values({
-    name: 'Demo Salon', slug: 'demo-salon', agentName: 'Sophie',
+    name: 'Demo Salon', slug: 'demo-salon', agentName: 'Sophie', phoneNumber: DEMO_NUMBER,
+    callerQuestions: [{ id: 'allergies', label: 'Allergies', question: 'Do you have any allergies we should know about?', required: false, serviceIds: null }],
     faqs: [
       { question: 'Where are you?', answer: '12 High Street, Manchester, M1 1AA. Parking on Back Lane.' },
       { question: 'How can I pay?', answer: 'Card or cash.' },
     ],
   }).returning();
-  const [other] = await db.insert(businesses).values({ name: 'Other Salon', slug: 'other-salon' }).returning();
+  const [other] = await db.insert(businesses).values({ name: 'Other Salon', slug: 'other-salon', phoneNumber: OTHER_NUMBER }).returning();
 
   await db.insert(users).values([
     { email: 'founder@example.com', name: 'Founder', role: 'founder', passwordHash: await hash('founder-pass') },
@@ -124,7 +129,7 @@ async function main() {
   const [oc] = await db.insert(clients).values({ businessId: other.id, name: 'Private Person', phone: '+447700900000' }).returning();
   const [ob] = await db.insert(bookings).values({ businessId: other.id, clientId: oc.id, serviceId: osvc.id, staffId: os.id, startsAt: at(emmaDate, '09:00'), endsAt: at(emmaDate, '09:30'), source: 'owner' }).returning();
 
-  const out = { slug: biz.slug, emmaDate, tomDate, otherSlug: other.slug, otherBookingId: ob.id };
+  const out = { slug: biz.slug, emmaDate, tomDate, otherSlug: other.slug, otherBookingId: ob.id, phoneNumber: DEMO_NUMBER, otherPhoneNumber: OTHER_NUMBER };
   if (process.env.SEED_OUT) fs.writeFileSync(process.env.SEED_OUT, JSON.stringify(out, null, 2));
   console.log('Seeded sample data:', out);
   process.exit(0);
