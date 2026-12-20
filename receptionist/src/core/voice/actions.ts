@@ -7,8 +7,7 @@ import { findSlots, createBooking, rescheduleBooking, cancelBooking } from '../b
 import { findOrCreateClient, InvalidPhoneError } from '../clients';
 import { NotFoundError, RuleError, SlotTakenError, type RuleCode } from '../errors';
 import { normaliseUkPhone } from '../phone';
-import { TIMEZONE } from '../availability';
-import { addDays, localDateTime } from '../time';
+import { addDays, localDateTime, spokenTime } from '../time';
 import { recordAction, type ActiveCall } from './call-lifecycle';
 import { TOOL_NAMES, type ToolName } from './types';
 
@@ -47,9 +46,6 @@ const SCHEMAS = {
   record_lead: z.object({ name: z.string().max(120).optional(), summary: text(2000), answers }),
 } satisfies Record<ToolName, z.ZodType>;
 
-const spokenTime = (d: Date) => new Intl.DateTimeFormat('en-GB', {
-  timeZone: TIMEZONE, weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', hour12: false,
-}).format(d).replace(',', '').replace(/ (\d\d:\d\d)$/, ' at $1');
 
 async function callerClient(ctx: ActionContext): Promise<Client | null> {
   const phone = ctx.callerNumber ? normaliseUkPhone(ctx.callerNumber) : null;

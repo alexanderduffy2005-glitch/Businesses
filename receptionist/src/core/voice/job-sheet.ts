@@ -1,0 +1,156 @@
+/** The owner's job sheet for a call: what the customer wants, what needs doing, where and when. */
+import Anthropic from '@anthropic-ai/sdk';
+import { betaStandardSchemaOutputFormat } from '@anthropic-ai/sdk/helpers/beta/standard-schema';
+import { and, eq, inArray, lt, sql } from 'drizzle-orm';
+import { z } from 'zod';
+import type { Db } from '@/db/client';
+import {
+  bookings, businesses, calls, clients, inboxItems, outbox, services, staff, type JobSheet, type TranscriptLine,
+} from '@/db/schema';
+import type { CallOutcome } from '../calls';
+import { OUTCOME_LABELS } from '../calls';
+import { spokenTime } from '../time';
+
+export const MAX_SUMMARY_ATTEMPTS = 3;
+
+export const jobSheetSchema = z.object({
+  headline: z.string().max(120).describe('One line: what, who, when, where. e.g. "Boiler leak, Mrs Patel, quote visit Tue 10:00, SW4 7QR"'),
+  wants: z.string().describe('What the customer wants, in their terms, a short paragraph'),
+  todo: z.array(z.string()).max(10).describe('Checklist of what the owner needs to do or prepare'),
+  where: z.string().nullable().describe('Address or postcode when the job is at the customer’s place, else null'),
+  when: z.string().nullable().describe('The booked time, or the time the customer wants, else null'),
+  details: z.array(z.object({ label: z.string(), value: z.string() })).max(15).describe('Answers and key facts the owner needs'),
+  promised: z.array(z.string()).max(10).describe('Anything the agent told the caller would happen'),
+  urgency: z.enum(['normal', 'soon', 'urgent']),
+}) satisfies z.ZodType<JobSheet>;
+
+export type JobSheetInput = {
+  businessName: string; transcript: TranscriptLine[]; outcome: CallOutcome; facts: string[];
+  client: { name: string; phone: string; address: string | null } | null;
+};
+export interface JobSheetWriter { write(input: JobSheetInput): Promise<JobSheet> }
+
+const SYSTEM = [
+  'You write the job sheet a busy UK small-business owner reads after their AI receptionist takes a call.',
+  'Use only the transcript and the facts. The facts are what the system actually did and are always right: if the transcript disagrees, follow the facts.',
+  'Be specific and practical: the owner must be able to act without listening to the call. Never invent details.',
+  'Do not interpret health information: quote any reason for visit briefly, as the caller said it.',
+  'Use British English. Set "where" to null when the service happens at the business.',
+].join('\n');
+
+export class ClaudeJobSheetWriter implements JobSheetWriter {
+  constructor(private client: Anthropic = new Anthropic()) {}
+  async write(input: JobSheetInput): Promise<JobSheet> {
+    const res = await this.client.beta.messages.parse({
+      model: 'claude-opus-5-5',
+      max_tokens: 4000,
+      betas: ['server-side-fallback-2026-07-01'],
+      fallbacks: 'default',
+      system: SYSTEM,
+      messages: [{ role: 'user', content: `Write the job sheet for this call.\n\n${JSON.stringify(input, null, 2)}` }],
+      output_config: { effort: 'medium', format: betaStandardSchemaOutputFormat(jobSheetSchema) },
+    });
+    if (res.stop_reason === 'refusal') throw new Error('The model refused to write this job sheet');
+    if (!res.parsed_output) throw new Error('The model did not return a job sheet');
+    return res.parsed_output as JobSheet;
+  }
+}
+
+/** A factual job sheet built from what the server did, with no AI. Used when no API key is set. */
+export class BasicJobSheetWriter implements JobSheetWriter {
+  async write(i: JobSheetInput): Promise<JobSheet> {
+    const who = i.client?.name && i.client.name !== 'Unknown caller' ? i.client.name : 'Caller';
+    const main = i.facts[0] ?? `${OUTCOME_LABELS[i.outcome]} call`;
+    const said = i.transcript.filter((t) => t.speaker === 'caller').map((t) => t.text).join(' ');
+    return {
+      headline: `${who}: ${main}`.slice(0, 120),
+      wants: said.slice(0, 600) || 'No details given.',
+      todo: i.facts.filter((f) => /^(Message|Lead|Callback)/.test(f)).map((f) => `Follow up: ${f}`),
+      where: i.client?.address ?? null,
+      when: null,
+      details: i.facts.filter((f) => f.startsWith('Caller answer: ')).map((f) => {
+        const [label, ...rest] = f.slice('Caller answer: '.length).split(' = ');
+        return { label, value: rest.join(' = ') };
+      }),
+      promised: [],
+      urgency: 'normal',
+    };
+  }
+}
+
+export function defaultWriter(): JobSheetWriter {
+  return process.env.ANTHROPIC_API_KEY ? new ClaudeJobSheetWriter() : new BasicJobSheetWriter();
+}
+
+/** The transcript plus plain-English facts of every action the server took during the call. */
+export async function buildJobSheetInput(db: Db, callId: string): Promise<JobSheetInput> {
+  const [row] = await db.select({ call: calls, businessName: businesses.name })
+    .from(calls).innerJoin(businesses, eq(businesses.id, calls.businessId)).where(eq(calls.id, callId));
+  const c = row.call;
+  const facts: string[] = [];
+  const bookingIds = c.actions.flatMap((a) => ('bookingId' in a ? [a.bookingId] : []));
+  const bookingRows = bookingIds.length ? await db.select({ b: bookings, service: services.name, staffName: staff.name })
+    .from(bookings).innerJoin(services, eq(services.id, bookings.serviceId)).innerJoin(staff, eq(staff.id, bookings.staffId))
+    .where(and(eq(bookings.businessId, c.businessId), inArray(bookings.id, bookingIds))) : [];
+  const itemIds = c.actions.flatMap((a) => ('inboxItemId' in a ? [a.inboxItemId] : []));
+  const items = itemIds.length ? await db.select().from(inboxItems).where(and(eq(inboxItems.businessId, c.businessId), inArray(inboxItems.id, itemIds))) : [];
+  let clientId = c.clientId;
+  for (const a of c.actions) {
+    if (a.kind === 'error') { facts.push(`The system had a problem during the call (${a.tool}).`); continue; }
+    if ('bookingId' in a) {
+      const r = bookingRows.find((x) => x.b.id === a.bookingId);
+      if (!r) continue;
+      clientId ??= r.b.clientId;
+      const verb = a.kind === 'booked' ? 'Booked' : a.kind === 'rescheduled' ? 'Moved' : 'Cancelled';
+      facts.push(`${verb} ${r.service} with ${r.staffName}, ${spokenTime(r.b.startsAt)}`);
+      if (r.b.clientNotes) facts.push(`Booking notes: ${r.b.clientNotes}`);
+      for (const [k, v] of Object.entries(r.b.callerAnswers)) facts.push(`Caller answer: ${k} = ${v}`);
+    } else {
+      const it = items.find((x) => x.id === a.inboxItemId);
+      if (!it) continue;
+      clientId ??= it.clientId;
+      const label = a.kind === 'message' ? 'Message saved' : a.kind === 'lead' ? 'Lead saved' : 'Callback requested';
+      facts.push(`${label}: ${it.body}${it.data.bestTime ? ` (best time: ${it.data.bestTime})` : ''}`);
+      for (const [k, v] of Object.entries(it.data)) if (k !== 'bestTime' && k !== 'name') facts.push(`Caller answer: ${k} = ${v}`);
+    }
+  }
+  const [client] = clientId ? await db.select().from(clients).where(eq(clients.id, clientId)) : [];
+  return {
+    businessName: row.businessName,
+    transcript: c.transcript ?? [],
+    outcome: c.outcome ?? 'faq',
+    facts,
+    client: client ? { name: client.name, phone: client.phone, address: client.address } : null,
+  };
+}
+
+/** Writes and stores one call's job sheet. Claims the call first, so two runs never both write it. */
+export async function summariseCall(db: Db, callId: string, writer: JobSheetWriter): Promise<'done' | 'failed' | 'skipped'> {
+  const [claimed] = await db.update(calls).set({ summaryAttempts: sql`${calls.summaryAttempts} + 1`, summaryStatus: 'pending' })
+    .where(and(eq(calls.id, callId), inArray(calls.summaryStatus, ['pending', 'failed']), lt(calls.summaryAttempts, MAX_SUMMARY_ATTEMPTS)))
+    .returning({ id: calls.id, businessId: calls.businessId, actions: calls.actions });
+  if (!claimed) return 'skipped';
+  try {
+    const sheet = await writer.write(await buildJobSheetInput(db, callId));
+    await db.transaction(async (tx) => {
+      await tx.update(calls).set({ jobSheet: sheet, summary: sheet.headline, summaryStatus: 'done' }).where(eq(calls.id, callId));
+      const itemIds = claimed.actions.flatMap((a) => ('inboxItemId' in a ? [a.inboxItemId] : []));
+      if (itemIds.length) await tx.update(inboxItems).set({ body: `${sheet.headline}\n${sheet.wants}` }).where(inArray(inboxItems.id, itemIds));
+      await tx.insert(outbox).values({ businessId: claimed.businessId, kind: 'call.summarised', payload: { callId } });
+    });
+    return 'done';
+  } catch (e) {
+    console.error(`job sheet for call ${callId} failed`, e);
+    await db.update(calls).set({ summaryStatus: 'failed' }).where(eq(calls.id, callId));
+    return 'failed';
+  }
+}
+
+/** Summarises every ended call still waiting for a job sheet. Returns how many were written. */
+export async function retryPendingSummaries(db: Db, writer: JobSheetWriter, maxAttempts = MAX_SUMMARY_ATTEMPTS): Promise<number> {
+  const rows = await db.select({ id: calls.id }).from(calls)
+    .where(and(eq(calls.status, 'ended'), inArray(calls.summaryStatus, ['pending', 'failed']), lt(calls.summaryAttempts, maxAttempts)));
+  let done = 0;
+  for (const r of rows) if ((await summariseCall(db, r.id, writer)) === 'done') done++;
+  return done;
+}

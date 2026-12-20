@@ -26,3 +26,7 @@ export const formatShortDate = (d: Date) => fmt({ day: 'numeric', month: 'short'
 export const formatDateTime = (d: Date) => `${formatDay(d)} ${formatTime(d)}`;
 export const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 export const hm = (t: string) => t.slice(0, 5);
+/** "Tuesday 5 January at 10:00" in UK time, for the phone agent and job sheets. */
+export const spokenTime = (d: Date) => new Intl.DateTimeFormat('en-GB', {
+  timeZone: TIMEZONE, weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', hour12: false,
+}).format(d).replace(',', '').replace(/ (\d\d:\d\d)$/, ' at $1');
