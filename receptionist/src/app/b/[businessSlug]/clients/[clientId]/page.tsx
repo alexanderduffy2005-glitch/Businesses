@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { requireBusiness, orNotFound } from '@/lib/session';
 import { getClientDetail } from '@/core/clients';
-import { OUTCOME_LABELS } from '@/core/calls';
+import { outcomeLabel } from '@/core/calls';
 import { can } from '@/core/access';
 import { formatDateTime } from '@/core/time';
 import { Transcript, ukPhone } from '@/components/calls/CallDetail';
@@ -43,7 +43,7 @@ export default async function ClientPage({ params }: { params: Promise<{ busines
         {d.calls.length === 0 && <p className="muted" style={{ margin: 0 }}>No calls yet.</p>}
         {d.calls.map((c) => (
           <article key={c.id} className="stack" style={{ gap: 6, borderTop: '1px solid var(--line)', paddingTop: 10 }}>
-            <p style={{ margin: 0 }}><Link href={`${base}/calls/${c.id}`}>{formatDateTime(c.startedAt)}</Link> · <span className="tag">{OUTCOME_LABELS[c.outcome]}</span></p>
+            <p style={{ margin: 0 }}><Link href={`${base}/calls/${c.id}`}>{formatDateTime(c.startedAt)}</Link> · <span className="tag">{outcomeLabel(c.outcome)}</span></p>
             {c.summary && <p style={{ margin: 0 }}>{c.summary}</p>}
             <Transcript lines={c.transcript} />
           </article>

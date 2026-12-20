@@ -3,11 +3,13 @@ import type { Db } from '@/db/client';
 import { calls, clients, bookings, type CallRow } from '@/db/schema';
 import { NotFoundError } from './errors';
 
-export type CallOutcome = CallRow['outcome'];
+export type CallOutcome = NonNullable<CallRow['outcome']>;
 export const OUTCOME_LABELS: Record<CallOutcome, string> = {
   booked: 'Booked', rescheduled: 'Rescheduled', cancelled: 'Cancelled', faq: 'Question answered', message: 'Message',
   lead: 'Lead', callback_requested: 'Callback requested', abandoned: 'Hung up',
 };
+/** The label for a call's outcome; a call still in progress has none yet. */
+export const outcomeLabel = (o: CallOutcome | null) => (o ? OUTCOME_LABELS[o] : 'In progress');
 const PAGE = 25;
 
 export async function listCalls(db: Db, businessId: string, q: { outcome?: CallOutcome; page?: number }) {

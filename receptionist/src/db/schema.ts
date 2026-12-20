@@ -13,16 +13,31 @@ export const callOutcomeEnum = pgEnum('call_outcome', [
   'booked', 'rescheduled', 'cancelled', 'faq', 'message', 'lead', 'callback_requested', 'abandoned',
 ]);
 export const inboxKindEnum = pgEnum('inbox_kind', ['message', 'lead', 'callback']);
+export const callStatusEnum = pgEnum('call_status', ['in_progress', 'ended']);
+export const summaryStatusEnum = pgEnum('summary_status', ['none', 'pending', 'done', 'failed']);
 
 export type Faq = { question: string; answer: string };
 export type TranscriptLine = { speaker: 'agent' | 'caller'; text: string };
 export type NotificationPrefs = { sms: boolean; email: boolean; weeklyReport: boolean };
+/** A question the agent asks callers; serviceIds null = every service. */
+export type CallerQuestion = { id: string; label: string; question: string; required: boolean; serviceIds: string[] | null };
+/** Something the server did during a call. */
+export type CallAction =
+  | { kind: 'booked' | 'rescheduled' | 'cancelled'; bookingId: string }
+  | { kind: 'message' | 'lead' | 'callback'; inboxItemId: string }
+  | { kind: 'error'; tool: string };
+/** The owner-facing summary of a call. */
+export type JobSheet = {
+  headline: string; wants: string; todo: string[]; where: string | null; when: string | null;
+  details: { label: string; value: string }[]; promised: string[]; urgency: 'normal' | 'soon' | 'urgent';
+};
 
 export const businesses = pgTable('businesses', {
   id: id(),
   name: text('name').notNull(),
   slug: text('slug').notNull().unique(),
-  phoneNumber: text('phone_number'),
+  phoneNumber: text('phone_number').unique(),
+  voiceId: text('voice_id'),
   minNoticeMinutes: integer('min_notice_minutes').notNull().default(120),
   cancelNoticeMinutes: integer('cancel_notice_minutes').notNull().default(1440),
   maxDaysAhead: integer('max_days_ahead').notNull().default(60),
@@ -30,7 +45,7 @@ export const businesses = pgTable('businesses', {
   agentName: text('agent_name').notNull().default('Sophie'),
   greeting: text('greeting'),
   faqs: jsonb('faqs').$type<Faq[]>().notNull().default([]),
-  leadQuestions: jsonb('lead_questions').$type<string[]>().notNull().default([]),
+  callerQuestions: jsonb('caller_questions').$type<CallerQuestion[]>().notNull().default([]),
   notificationPrefs: jsonb('notification_prefs').$type<NotificationPrefs>().notNull()
     .default({ sms: true, email: true, weeklyReport: true }),
   createdAt: createdAt(),
@@ -115,10 +130,19 @@ export const calls = pgTable('calls', {
   id: id(),
   businessId: businessId(),
   clientId: uuid('client_id').references(() => clients.id, { onDelete: 'set null' }),
+  providerCallId: text('provider_call_id').unique(),
   fromNumber: text('from_number').notNull(),
+  toNumber: text('to_number'),
+  status: callStatusEnum('status').notNull().default('ended'),
   startedAt: tz('started_at').notNull(),
   durationSeconds: integer('duration_seconds').notNull().default(0),
-  outcome: callOutcomeEnum('outcome').notNull(),
+  endedReason: text('ended_reason'),
+  /** Null while the call is in progress. */
+  outcome: callOutcomeEnum('outcome'),
+  actions: jsonb('actions').$type<CallAction[]>().notNull().default([]),
+  jobSheet: jsonb('job_sheet').$type<JobSheet>(),
+  summaryStatus: summaryStatusEnum('summary_status').notNull().default('none'),
+  summaryAttempts: integer('summary_attempts').notNull().default(0),
   summary: text('summary'),
   transcript: jsonb('transcript').$type<TranscriptLine[]>(),
   recordingPath: text('recording_path'),
@@ -137,6 +161,7 @@ export const bookings = pgTable('bookings', {
   source: bookingSourceEnum('source').notNull(),
   callId: uuid('call_id').references(() => calls.id, { onDelete: 'set null' }),
   clientNotes: text('client_notes'),
+  callerAnswers: jsonb('caller_answers').$type<Record<string, string>>().notNull().default({}),
   ownerNotes: text('owner_notes'),
   cancelledAt: tz('cancelled_at'),
   createdAt: createdAt(),

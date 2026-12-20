@@ -50,7 +50,6 @@ export async function saveBusinessAction(businessId: string, _: FormState, f: Fo
     requiresAddress: f.get('requiresAddress') === 'on',
     agentName: str(f, 'agentName'),
     greeting: str(f, 'greeting') || null,
-    leadQuestions: str(f, 'leadQuestions').split('\n').map((s) => s.trim()).filter(Boolean),
   }));
 }
 

@@ -2,7 +2,7 @@ import { notFound } from 'next/navigation';
 import { can } from '@/core/access';
 import Link from 'next/link';
 import { requireBusiness } from '@/lib/session';
-import { listCalls, OUTCOME_LABELS, type CallOutcome } from '@/core/calls';
+import { listCalls, OUTCOME_LABELS, type CallOutcome, outcomeLabel } from '@/core/calls';
 import { formatDateTime } from '@/core/time';
 import { duration, ukPhone } from '@/components/calls/CallDetail';
 
@@ -32,7 +32,7 @@ export default async function CallsPage({ params, searchParams }: Props) {
               <tr key={c.id}>
                 <td><Link href={`${base}/${c.id}`}>{formatDateTime(c.startedAt)}</Link></td>
                 <td>{c.clientName ?? ukPhone(c.fromNumber)}</td>
-                <td><span className="tag">{OUTCOME_LABELS[c.outcome]}</span></td>
+                <td><span className="tag">{outcomeLabel(c.outcome)}</span></td>
                 <td>{duration(c.durationSeconds)}</td>
               </tr>
             ))}

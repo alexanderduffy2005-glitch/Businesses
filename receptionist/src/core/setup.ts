@@ -58,7 +58,6 @@ const businessPatch = z.object({
   requiresAddress: z.boolean(),
   agentName: z.string().trim().min(1).max(40),
   greeting: z.string().trim().max(400).nullable(),
-  leadQuestions: z.array(z.string().trim().min(1)).max(20),
   notificationPrefs: z.object({ sms: z.boolean(), email: z.boolean(), weeklyReport: z.boolean() }),
 }).partial();
 export type BusinessPatch = z.infer<typeof businessPatch>;

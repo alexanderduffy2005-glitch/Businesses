@@ -47,7 +47,6 @@ export function SettingsForms({ s, founder }: Props) {
             <label className="row" style={{ display: 'flex' }}><input id="biz-addr" name="requiresAddress" type="checkbox" style={{ width: 'auto' }} defaultChecked={s.business.requiresAddress} /> Ask callers for their address</label>
             <label>Agent name<input id="biz-agent" name="agentName" defaultValue={s.business.agentName} /></label>
             <label>Greeting (leave blank for the standard one)<textarea id="biz-greeting" name="greeting" rows={2} defaultValue={s.business.greeting ?? ''} /></label>
-            <label>Lead questions, one per line<textarea id="biz-leads" name="leadQuestions" rows={3} defaultValue={s.business.leadQuestions.join('\n')} /></label>
           </ActionForm>
         </section>
       )}
