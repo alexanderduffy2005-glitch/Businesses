@@ -28,7 +28,7 @@ export default async function InboxPage({ params, searchParams }: { params: Prom
               <button type="submit" className={i.doneAt ? '' : 'primary'}>{i.doneAt ? 'Reopen' : 'Done'}</button>
             </form>
           </div>
-          <p style={{ margin: 0 }}>{i.body}</p>
+          <p style={{ margin: 0, whiteSpace: 'pre-line' }}>{i.body}</p>
           {Object.keys(i.data).length > 0 && (
             <dl style={{ margin: 0, display: 'grid', gridTemplateColumns: 'max-content 1fr', gap: '2px 12px' }}>
               {Object.entries(i.data).flatMap(([k, v]) => [<dt key={`k-${k}`} className="muted">{k}</dt>, <dd key={`v-${k}`} style={{ margin: 0 }}>{v}</dd>])}

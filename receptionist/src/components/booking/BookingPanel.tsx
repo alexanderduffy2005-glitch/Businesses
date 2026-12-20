@@ -1,7 +1,8 @@
 'use client';
 import { useState, useTransition } from 'react';
 import Link from 'next/link';
-import type { TranscriptLine } from '@/db/schema';
+import type { JobSheet as Sheet, TranscriptLine } from '@/db/schema';
+import { JobSheet, Answers } from '@/components/calls/JobSheet';
 import { formatDay, formatTime, formatDateTime, formatShortDate } from '@/core/time';
 
 export type PanelBooking = {
@@ -9,7 +10,12 @@ export type PanelBooking = {
   clientName: string; phone: string; email: string | null; address: string | null;
   serviceName: string; staffName: string; startsAt: Date; endsAt: Date;
   clientNotes: string | null; ownerNotes: string | null;
-  call: { id: string; startedAt: Date; summary: string | null; transcript: TranscriptLine[] | null; hasRecording: boolean; durationSeconds: number } | null;
+  call: {
+    id: string; startedAt: Date; summary: string | null; transcript: TranscriptLine[] | null; hasRecording: boolean; durationSeconds: number;
+    jobSheet: Sheet | null; summaryStatus: 'none' | 'pending' | 'done' | 'failed';
+  } | null;
+  /** Answers to the business's caller questions; booking details, so shown to everyone who can see the booking. */
+  callerAnswers: Record<string, string>;
   /** True when this viewer may not see call details (staff logins). */
   callHidden?: boolean;
   previousVisits: number;
@@ -49,6 +55,9 @@ export function BookingPanel({ booking: b, cancel, saveNotes, closeHref, resched
         {b.address && <><br />{b.address}</>}
       </p>
       {b.clientNotes && <p style={{ margin: 0 }}><strong>Caller&apos;s note:</strong> {b.clientNotes}</p>}
+      {Object.values(b.callerAnswers).some((v) => v?.trim()) && (
+        <div><strong>Caller’s answers</strong><Answers answers={b.callerAnswers} /></div>
+      )}
 
       <div className="row">
         <button type="button" onClick={() => setShowReschedule((x) => !x)} aria-expanded={showReschedule}>Reschedule</button>
@@ -70,7 +79,9 @@ export function BookingPanel({ booking: b, cancel, saveNotes, closeHref, resched
         <section className="stack" aria-label="Call summary" style={{ gap: 8 }}>
           <h3 style={{ margin: 0 }}>Call summary</h3>
           <p className="note" style={{ margin: 0 }}>Booked by phone, {formatDateTime(b.call.startedAt)} · {minutes(b.call.durationSeconds)}</p>
-          {b.call.summary && <p style={{ margin: 0 }}>{b.call.summary}</p>}
+          {b.call.jobSheet || b.call.summaryStatus !== 'none'
+            ? <JobSheet sheet={b.call.jobSheet} status={b.call.summaryStatus} />
+            : b.call.summary && <p style={{ margin: 0 }}>{b.call.summary}</p>}
           {b.call.transcript && b.call.transcript.length > 0 && (
             <details>
               <summary>Transcript</summary>

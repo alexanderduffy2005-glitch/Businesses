@@ -82,3 +82,17 @@ th { font-size: 13px; color: var(--mute); font-weight: 600; }
 .cal.week .cal-block { left: auto; right: auto; border-right: 2px solid var(--bg); }
 .cal-block.short { flex-direction: row; gap: 6px; align-items: center; padding-block: 0; }
 .cal-block.short strong { font-size: 13px; }
+
+/* Job sheet */
+.job-sheet { gap: 10px; }
+.job-sheet h4 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--mute); }
+.badge { display: inline-block; font-size: 13px; font-weight: 700; padding: 2px 8px; border-radius: 6px; }
+.badge.urgent { background: var(--coral); color: #fff; }
+.badge.soon { background: var(--block); }
+.checklist { list-style: none; padding: 0; margin: 0; }
+.checklist li::before { content: '☐ '; }
+.details { display: grid; gap: 4px; margin: 0; }
+.details div { display: flex; gap: 8px; }
+.details dt { font-weight: 600; }
+.details dt::after { content: ':'; }
+.details dd { margin: 0; }

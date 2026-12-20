@@ -11,7 +11,8 @@ const base: PanelBooking = {
   startsAt: new Date('2027-01-05T09:00:00Z'), endsAt: new Date('2027-01-05T10:15:00Z'),
   clientNotes: 'Sensitive scalp', ownerNotes: '',
   call: { id: 'c1', startedAt: new Date('2027-01-04T14:02:00Z'), summary: 'Returning client. Wants a shade lighter.', hasRecording: true,
-    durationSeconds: 192, transcript: [{ speaker: 'agent', text: 'Hi, thanks for calling.' }, { speaker: 'caller', text: 'I need a colour.' }] },
+    durationSeconds: 192, jobSheet: null, summaryStatus: 'none', transcript: [{ speaker: 'agent', text: 'Hi, thanks for calling.' }, { speaker: 'caller', text: 'I need a colour.' }] },
+  callerAnswers: {},
   previousVisits: 4, lastVisit: { startsAt: new Date('2026-11-21T10:00:00Z'), serviceName: 'Cut & colour' },
 };
 const actions = { cancel: vi.fn(async () => {}), saveNotes: vi.fn(async () => {}) };
@@ -34,6 +35,23 @@ describe('BookingPanel', () => {
     render(<BookingPanel booking={{ ...base, source: 'owner', call: null, previousVisits: 0, lastVisit: null }} {...actions} closeHref="/x" />);
     expect(screen.getByText('First visit')).toBeInTheDocument();
     expect(screen.getByText('Added by Demo Salon team')).toBeInTheDocument();
+    expect(screen.queryByText('Transcript')).toBeNull();
+  });
+
+  it('shows the job sheet from the call when there is one', () => {
+    const jobSheet = { headline: 'Emma: shade lighter', wants: 'Colour a shade lighter.', todo: ['Patch test'], where: null, when: null,
+      details: [], promised: [], urgency: 'normal' as const };
+    render(<BookingPanel booking={{ ...base, call: { ...base.call!, jobSheet, summaryStatus: 'done' } }} {...actions} closeHref="/x" />);
+    expect(screen.getByRole('region', { name: 'Job sheet' })).toBeInTheDocument();
+    expect(screen.getByText('Patch test')).toBeInTheDocument();
+  });
+
+  it('shows the caller’s answers to everyone, but not the job sheet to staff', () => {
+    render(<BookingPanel booking={{ ...base, call: null, callHidden: true, callerAnswers: { Postcode: 'SW4 7QR' } }} {...actions} closeHref="/x" />);
+    expect(screen.getByText('Caller’s answers')).toBeInTheDocument();
+    expect(screen.getByText('Postcode')).toBeInTheDocument();
+    expect(screen.getByText('SW4 7QR')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Job sheet' })).toBeNull();
     expect(screen.queryByText('Transcript')).toBeNull();
   });
 

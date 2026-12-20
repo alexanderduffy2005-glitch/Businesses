@@ -24,8 +24,10 @@ export default async function BookingPage({ params, searchParams }: Props) {
     clientName: d.client.name, phone: d.client.phone, email: d.client.email, address: d.client.address,
     serviceName: d.service.name, staffName: d.staff.name, startsAt: d.booking.startsAt, endsAt: d.booking.endsAt,
     clientNotes: d.booking.clientNotes, ownerNotes: d.booking.ownerNotes,
-    call: !can(user, 'viewCalls') || !d.call ? null : { id: d.call.id, startedAt: d.call.startedAt, summary: d.call.summary, transcript: d.call.transcript, hasRecording: !!d.call.recordingPath, durationSeconds: d.call.durationSeconds },
+    call: !can(user, 'viewCalls') || !d.call ? null : { id: d.call.id, startedAt: d.call.startedAt, summary: d.call.summary, transcript: d.call.transcript, hasRecording: !!d.call.recordingPath, durationSeconds: d.call.durationSeconds,
+      jobSheet: d.call.jobSheet, summaryStatus: d.call.summaryStatus },
     callHidden: !can(user, 'viewCalls') && !!d.call,
+    callerAnswers: d.booking.callerAnswers,
     previousVisits: d.previousVisits, lastVisit: d.lastVisit,
   };
   const settings = await getSettings(db, business.id);
