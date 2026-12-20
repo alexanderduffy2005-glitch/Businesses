@@ -36,7 +36,7 @@ function assertBookable(input: AvailabilityInput, staffId: string, startsAt: Dat
 
 type CreateInput = {
   clientId: string; serviceId: string; staffId: string; startsAt: Date; source: 'ai' | 'owner'; actor: Actor;
-  callId?: string | null; clientNotes?: string | null; now?: Date;
+  callId?: string | null; clientNotes?: string | null; callerAnswers?: Record<string, string>; now?: Date;
 };
 
 export async function createBooking(db: Db, businessId: string, b: CreateInput): Promise<Booking> {
@@ -49,7 +49,7 @@ export async function createBooking(db: Db, businessId: string, b: CreateInput):
     const [row] = await tx.insert(bookings).values({
       businessId, clientId: b.clientId, serviceId: b.serviceId, staffId: b.staffId,
       startsAt: b.startsAt, endsAt: new Date(b.startsAt.getTime() + input.service.durationMinutes * MIN),
-      source: b.source, callId: b.callId ?? null, clientNotes: b.clientNotes ?? null,
+      source: b.source, callId: b.callId ?? null, clientNotes: b.clientNotes ?? null, callerAnswers: b.callerAnswers ?? {},
     }).returning();
     await tx.insert(outbox).values({ businessId, kind: 'booking.created', payload: { bookingId: row.id } });
     return row;

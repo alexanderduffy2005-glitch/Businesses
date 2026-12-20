@@ -31,9 +31,9 @@ const TOOLS: Record<ToolName, { description: string; parameters: object }> = {
   },
   move_booking: {
     description: 'Move one of the caller’s bookings (from find_my_bookings) to a new time from find_times.',
-    parameters: obj({ bookingId: s('Booking id from find_my_bookings'), startsAt: s('New start from find_times'), staffId: s('Staff id from find_times') }, ['bookingId', 'startsAt']),
+    parameters: obj({ bookingId: s('Booking id from find_my_bookings'), startsAt: s('New start from find_times'), staffId: s('Staff id from find_times'), name: s('Name on the booking, if calling from another phone') }, ['bookingId', 'startsAt']),
   },
-  cancel_booking: { description: 'Cancel one of the caller’s bookings (from find_my_bookings).', parameters: obj({ bookingId: s('Booking id') }, ['bookingId']) },
+  cancel_booking: { description: 'Cancel one of the caller’s bookings (from find_my_bookings).', parameters: obj({ bookingId: s('Booking id'), name: s('Name on the booking, if calling from another phone') }, ['bookingId']) },
   take_message: { description: 'Take a message for the business owner.', parameters: obj({ name: s("Caller's name"), message: s('The message, in full') }, ['message']) },
   request_callback: {
     description: 'Ask the owner to call the caller back.',
