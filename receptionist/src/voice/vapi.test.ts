@@ -1,0 +1,113 @@
+import { describe, it, expect, afterEach, vi } from 'vitest';
+import { eq } from 'drizzle-orm';
+import { createTestDb } from '@/test/db';
+import { seedSalon } from '@/test/fixtures';
+import { businesses, calls } from '@/db/schema';
+import { BasicJobSheetWriter } from '@/core/voice/job-sheet';
+import type { RecordingStore } from '@/core/voice/recordings';
+import { parseVapi, checkSecret, handleVoice } from './vapi';
+
+const NUMBER = '+441632960001';
+const SECRET = 'test-secret';
+const call = { id: 'vc-1', startedAt: '2027-01-04T08:00:00.000Z' };
+const base = { call, phoneNumber: { number: NUMBER }, customer: { number: '+447700900999' } };
+
+afterEach(() => vi.unstubAllEnvs());
+
+describe('parseVapi', () => {
+  it('reads each message type', () => {
+    const a = parseVapi({ message: { type: 'assistant-request', ...base } });
+    expect(a).toEqual({ type: 'assistant-request', start: { providerCallId: 'vc-1', toNumber: NUMBER, fromNumber: '+447700900999', startedAt: new Date(call.startedAt) } });
+    const t = parseVapi({ message: { type: 'tool-calls', ...base, toolCallList: [{ id: 't1', type: 'function', function: { name: 'find_times', arguments: '{"serviceId":"x"}' } }] } });
+    expect(t).toMatchObject({ type: 'tool-calls', calls: [{ id: 't1', name: 'find_times', args: { serviceId: 'x' } }] });
+    const e = parseVapi({ message: { type: 'end-of-call-report', ...base, endedReason: 'customer-ended-call', endedAt: '2027-01-04T08:02:00.000Z',
+      artifact: { recordingUrl: 'https://r.test/a.mp3', messages: [{ role: 'system', message: 'x' }, { role: 'bot', message: 'Hi' }, { role: 'user', message: 'Hello' }] } } });
+    expect(e).toMatchObject({ type: 'end-of-call-report', end: { endedReason: 'customer-ended-call', recordingUrl: 'https://r.test/a.mp3',
+      transcript: [{ speaker: 'agent', text: 'Hi' }, { speaker: 'caller', text: 'Hello' }] } });
+    expect(parseVapi({ message: { type: 'status-update', ...base } })).toEqual({ type: 'ignored' });
+  });
+
+  it('treats a missing caller as withheld and keeps unreadable arguments as text', () => {
+    const t = parseVapi({ message: { type: 'tool-calls', call, phoneNumber: { number: NUMBER }, toolCallList: [{ id: 't1', function: { name: 'book', arguments: '{oops' } }] } });
+    expect(t).toMatchObject({ start: { fromNumber: null }, calls: [{ args: '{oops' }] });
+  });
+
+  it('rejects a body that is not a Vapi message', () => {
+    expect(parseVapi({})).toBeNull();
+    expect(parseVapi({ message: { type: 'assistant-request' } })).toBeNull();
+  });
+
+  it('checks the secret', () => {
+    expect(checkSecret('abc', 'abc')).toBe(true);
+    expect(checkSecret('abd', 'abc')).toBe(false);
+    expect(checkSecret(null, 'abc')).toBe(false);
+    expect(checkSecret('abc', undefined)).toBe(false);
+  });
+});
+
+describe('handleVoice', () => {
+  async function setup() {
+    vi.stubEnv('VAPI_WEBHOOK_SECRET', SECRET);
+    vi.stubEnv('PUBLIC_BASE_URL', 'https://app.test');
+    const db = await createTestDb();
+    const s = await seedSalon(db);
+    await db.update(businesses).set({ phoneNumber: NUMBER }).where(eq(businesses.id, s.biz.id));
+    const deferred: (() => Promise<void>)[] = [];
+    const store: RecordingStore = { put: async () => {}, get: async () => null };
+    const deps = { db, now: () => new Date('2027-01-04T08:00:00Z'), writer: new BasicJobSheetWriter(), store,
+      fetchFn: (async () => new Response(new Uint8Array([1]))) as typeof fetch, defer: (fn: () => Promise<void>) => { deferred.push(fn); } };
+    const post = (message: object, secret: string | null = SECRET) => handleVoice(new Request('https://app.test/api/voice/vapi', {
+      method: 'POST', headers: { 'content-type': 'application/json', ...(secret ? { 'x-vapi-secret': secret } : {}) }, body: JSON.stringify({ message }),
+    }), deps);
+    return { db, s, post, deferred };
+  }
+
+  it('refuses a request without the right secret and touches nothing', async () => {
+    const { db, post } = await setup();
+    expect((await post({ type: 'assistant-request', ...base }, 'wrong')).status).toBe(401);
+    expect((await post({ type: 'assistant-request', ...base }, null)).status).toBe(401);
+    vi.stubEnv('VAPI_WEBHOOK_SECRET', '');
+    expect((await post({ type: 'assistant-request', ...base }, '')).status).toBe(401);
+    expect(await db.select().from(calls)).toHaveLength(0);
+  });
+
+  it('answers a call with that business’s assistant', async () => {
+    const { s, post } = await setup();
+    const body = await (await post({ type: 'assistant-request', ...base })).json();
+    expect(body.assistant.firstMessage).toContain(`thanks for calling ${s.biz.name}`);
+    expect(body.assistant.server.url).toBe('https://app.test/api/voice/vapi');
+  });
+
+  it('says when the number is not set up', async () => {
+    const { db, post } = await setup();
+    const body = await (await post({ type: 'assistant-request', ...base, phoneNumber: { number: '+441632960999' } })).json();
+    expect(body).toEqual({ error: 'This number is not set up.' });
+    expect(await db.select().from(calls)).toHaveLength(0);
+  });
+
+  it('runs each tool call and answers in order, turning failures into errors', async () => {
+    const { s, post } = await setup();
+    const res = await post({ type: 'tool-calls', ...base, toolCallList: [
+      { id: 'a', type: 'function', function: { name: 'find_times', arguments: JSON.stringify({ serviceId: s.cut.id, date: '2027-01-05' }) } },
+      { id: 'b', type: 'function', function: { name: 'book', arguments: '{oops' } },
+    ] });
+    expect(res.status).toBe(200);
+    const { results } = await res.json();
+    expect(results.map((r: { toolCallId: string }) => r.toolCallId)).toEqual(['a', 'b']);
+    expect(results[0].result).toContain('Free times');
+    expect(results[1].error).toBeTruthy();
+  });
+
+  it('summarises a call once even if the report arrives twice', async () => {
+    const { db, post, deferred } = await setup();
+    const report = { type: 'end-of-call-report', ...base, endedReason: 'assistant-ended-call', endedAt: '2027-01-04T08:01:00.000Z',
+      artifact: { recordingUrl: 'https://r.test/a.mp3', messages: [{ role: 'user', message: 'Is there parking?' }] } };
+    await post(report);
+    await post(report);
+    expect(deferred).toHaveLength(1);
+    await deferred[0]();
+    const [c] = await db.select().from(calls);
+    expect(c.summaryStatus).toBe('done');
+    expect(c.recordingPath).toBe(`${c.id}.mp3`);
+  });
+});

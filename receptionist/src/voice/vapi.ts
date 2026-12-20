@@ -1,0 +1,148 @@
+/** The only file that knows Vapi's message shapes (from @vapi-ai/server-sdk 3.0 types). Everything else uses neutral events. */
+import { timingSafeEqual } from 'node:crypto';
+import type { Db } from '@/db/client';
+import type { TranscriptLine } from '@/db/schema';
+import { getSettings } from '@/core/settings';
+import { buildAssistant } from '@/core/voice/agent-config';
+import { startCall, getActiveCall, endCall } from '@/core/voice/call-lifecycle';
+import { runAction, type ActionResult } from '@/core/voice/actions';
+import { summariseCall, type JobSheetWriter } from '@/core/voice/job-sheet';
+import { copyRecording, type RecordingStore } from '@/core/voice/recordings';
+import type { CallEnd, CallStart } from '@/core/voice/types';
+
+export type VoiceEvent =
+  | { type: 'assistant-request'; start: CallStart }
+  | { type: 'tool-calls'; start: CallStart; calls: { id: string; name: string; args: unknown }[] }
+  | { type: 'end-of-call-report'; end: CallEnd }
+  | { type: 'ignored' };
+
+type Obj = Record<string, unknown>;
+const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
+const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v : null);
+const date = (v: unknown) => { const d = typeof v === 'string' ? new Date(v) : null; return d && !Number.isNaN(d.getTime()) ? d : null; };
+const at = (o: unknown, ...keys: string[]): unknown => keys.reduce<unknown>((v, k) => (isObj(v) ? v[k] : undefined), o);
+
+function readStart(m: Obj): CallStart | null {
+  const providerCallId = str(at(m, 'call', 'id'));
+  const toNumber = str(at(m, 'phoneNumber', 'number')) ?? str(at(m, 'call', 'phoneNumber', 'number'));
+  if (!providerCallId || !toNumber) return null;
+  const fromNumber = str(at(m, 'customer', 'number')) ?? str(at(m, 'call', 'customer', 'number'));
+  const startedAt = date(m.startedAt) ?? date(at(m, 'call', 'startedAt')) ?? (typeof m.timestamp === 'number' ? new Date(m.timestamp) : new Date());
+  return { providerCallId, toNumber, fromNumber: fromNumber && fromNumber !== 'anonymous' ? fromNumber : null, startedAt };
+}
+
+function readTranscript(messages: unknown): TranscriptLine[] {
+  if (!Array.isArray(messages)) return [];
+  return messages.flatMap((x): TranscriptLine[] => {
+    const text = str(at(x, 'message'));
+    const role = at(x, 'role');
+    if (!text) return [];
+    if (role === 'user') return [{ speaker: 'caller', text }];
+    if (role === 'bot' || role === 'assistant') return [{ speaker: 'agent', text }];
+    return [];
+  });
+}
+
+const parseArgs = (raw: unknown): unknown => {
+  if (typeof raw !== 'string') return raw ?? {};
+  try { return JSON.parse(raw); } catch { return raw; }
+};
+
+/** Null when the body is not a Vapi message we can act on. */
+export function parseVapi(body: unknown): VoiceEvent | null {
+  const m = at(body, 'message');
+  if (!isObj(m) || typeof m.type !== 'string') return null;
+  if (!['assistant-request', 'tool-calls', 'end-of-call-report'].includes(m.type)) return { type: 'ignored' };
+  const start = readStart(m);
+  if (!start) return null;
+  if (m.type === 'assistant-request') return { type: 'assistant-request', start };
+  if (m.type === 'tool-calls') {
+    const list = Array.isArray(m.toolCallList) ? m.toolCallList : [];
+    const calls = list.flatMap((c) => {
+      const id = str(at(c, 'id')); const name = str(at(c, 'function', 'name'));
+      return id && name ? [{ id, name, args: parseArgs(at(c, 'function', 'arguments')) }] : [];
+    });
+    return { type: 'tool-calls', start, calls };
+  }
+  return {
+    type: 'end-of-call-report',
+    end: {
+      ...start,
+      startedAt: date(m.startedAt) ?? start.startedAt,
+      endedAt: date(m.endedAt) ?? date(at(m, 'call', 'endedAt')) ?? new Date(),
+      endedReason: str(m.endedReason) ?? 'unknown',
+      transcript: readTranscript(at(m, 'artifact', 'messages')),
+      recordingUrl: str(at(m, 'artifact', 'recordingUrl')),
+    },
+  };
+}
+
+export function checkSecret(header: string | null, secret: string | undefined): boolean {
+  if (!secret || !header) return false;
+  const a = Buffer.from(header), b = Buffer.from(secret);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+export function toolResultsResponse(results: { id: string; name: string; r: ActionResult }[]) {
+  return {
+    results: results.map(({ id, name, r }) => r.ok
+      ? { toolCallId: id, name, result: r.data === undefined ? r.say : `${r.say}\n${JSON.stringify(r.data)}` }
+      : { toolCallId: id, name, error: r.error }),
+  };
+}
+
+export type VoiceDeps = {
+  db: Db; now: () => Date; writer: JobSheetWriter; store: RecordingStore; fetchFn: typeof fetch;
+  /** Runs slow work after the response is sent (Next's `after`). */
+  defer: (fn: () => Promise<void>) => void;
+};
+
+const NOT_SET_UP = 'This number is not set up.';
+const json = (body: unknown, status = 200) => Response.json(body, { status });
+
+export async function handleVoice(req: Request, deps: VoiceDeps): Promise<Response> {
+  const secret = process.env.VAPI_WEBHOOK_SECRET;
+  if (!checkSecret(req.headers.get('x-vapi-secret'), secret)) return new Response('Unauthorized', { status: 401 });
+  let body: unknown;
+  try { body = await req.json(); } catch { return new Response('Bad request', { status: 400 }); }
+  const e = parseVapi(body);
+  if (!e) return new Response('Bad request', { status: 400 });
+  const { db } = deps;
+
+  if (e.type === 'assistant-request') {
+    const active = await startCall(db, e.start);
+    if (!active) return json({ error: NOT_SET_UP });
+    const base = (process.env.PUBLIC_BASE_URL ?? '').replace(/\/$/, '');
+    const assistant = buildAssistant(await getSettings(db, active.businessId), deps.now(), {
+      serverUrl: `${base}/api/voice/vapi`, secret: secret!, model: process.env.VAPI_MODEL || 'claude-sonnet-5',
+    });
+    return json({ assistant });
+  }
+
+  if (e.type === 'tool-calls') {
+    let active = null;
+    try { active = await getActiveCall(db, e.start); } catch (err) { console.error('voice: could not open call', err); }
+    const results = [];
+    for (const c of e.calls) {
+      const r: ActionResult = active
+        ? await runAction({ db, active, callerNumber: e.start.fromNumber, now: deps.now() }, c.name, c.args)
+        : { ok: false, error: NOT_SET_UP };
+      results.push({ id: c.id, name: c.name, r });
+    }
+    return json(toolResultsResponse(results));
+  }
+
+  if (e.type === 'end-of-call-report') {
+    const ended = await endCall(db, e.end);
+    if (ended?.firstEnd) {
+      const callId = ended.call.id;
+      const url = e.end.recordingUrl;
+      deps.defer(async () => {
+        if (url) await copyRecording(db, callId, url, deps.store, deps.fetchFn);
+        await summariseCall(db, callId, deps.writer);
+      });
+    }
+    return json({});
+  }
+  return json({});
+}
