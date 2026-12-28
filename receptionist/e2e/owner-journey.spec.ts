@@ -128,3 +128,30 @@ test('a simulated call shows its job sheet to the owner', async ({ page, baseURL
   await expect(page.getByRole('heading', { name: 'Jane Doe' })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Job sheet' })).toHaveCount(0);
 });
+
+test("the owner's job sheet email appears in the test outbox", async ({ page, baseURL }) => {
+  const s = seed();
+  const send = (body: unknown, secret: string) => fetch(`${baseURL}/api/voice/vapi`, {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-vapi-secret': secret }, body: JSON.stringify(body),
+  });
+  const played = await playScenario(scenarios.find((x) => x.name === 'new-caller')!, send,
+    { providerCallId: `e2e-${randomUUID()}`, to: s.phoneNumber, secret: 'test-secret', startedAt: new Date() });
+  expect(played.every((p) => p.status === 200)).toBe(true);
+  expect((await fetch(`${baseURL}/api/notify`, { method: 'POST' })).status).toBe(401);
+
+  await login(page, 'founder@example.com', 'founder-pass');
+  // The owner's texts wait until morning if this runs at night, so look at the email and the client's text.
+  const email = page.getByRole('article').filter({ hasText: 'Job sheet · email to the owner' }).filter({ hasText: 'Booked: Priya Shah' });
+  await expect(async () => {
+    const r = await fetch(`${baseURL}/api/notify`, { method: 'POST', headers: { authorization: 'Bearer test-notify' } });
+    expect(await r.json()).toMatchObject({ errors: [] });
+    await page.goto('/admin/outbox');
+    await expect(email).toBeVisible({ timeout: 1000 });
+  }).toPass({ timeout: 30_000 });
+  await expect(email.frameLocator('iframe').getByText('Priya Shah').first()).toBeVisible();
+  await expect(page.getByRole('article').filter({ hasText: 'Confirmation · text to 07700 900777' })).toContainText("you're booked for Cut & colour");
+
+  await page.context().clearCookies();
+  await login(page, 'staff@example.com', 'staff-pass');
+  expect((await page.goto('/admin/outbox'))?.status()).toBe(404);
+});

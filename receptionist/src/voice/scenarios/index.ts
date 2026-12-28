@@ -160,4 +160,33 @@ export const scenarios: Scenario[] = [
       bookCut({ name: 'Tom Hughes', phone: '07700900456' }),
     ],
   },
+  {
+    name: 'happy-hang-up', description: 'A caller asks about parking, gets the answer and hangs up: no call-back.', from: NEW, endedReason: 'customer-ended-call',
+    turns: [
+      { caller: 'Is there parking nearby?' },
+      { agent: 'Yes, there’s a car park on Back Lane, just behind us.' },
+      { caller: 'Brilliant, thanks. Bye!' },
+    ],
+  },
+  {
+    name: 'rings-again', description: 'The person who hung up mid-booking rings again and books: the call-back is dropped.', from: NEW, endedReason: 'assistant-ended-call',
+    turns: [
+      { caller: 'Hi, I got cut off. Can I book that cut and colour tomorrow?' },
+      ...findCut(),
+      { caller: 'The first one, please. Jane Doe.' },
+      bookCut(),
+      { agent: 'You’re booked in.' },
+    ],
+  },
+  {
+    name: 'call-back-books', description: 'We ring back someone who hung up, and they book.', from: NEW, outbound: true, endedReason: 'assistant-ended-call',
+    turns: [
+      { agent: 'Hi, this is Sophie. We got cut off a moment ago, so I’m ringing you back. How can I help?' },
+      { caller: 'Oh, thanks for ringing. I wanted a cut and colour tomorrow.' },
+      ...findCut(),
+      { caller: 'The first one, please. Jane Doe.' },
+      bookCut(),
+      { agent: 'You’re booked in.' },
+    ],
+  },
 ];

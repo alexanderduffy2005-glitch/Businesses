@@ -65,6 +65,7 @@ describe('simulated calls', () => {
     expect(scenarios.map((s) => s.name)).toEqual([
       'new-booking', 'booking-with-questions', 'reschedule', 'late-cancel', 'faq', 'message', 'lead', 'callback',
       'new-caller', 'hang-up-mid-booking', 'slot-taken', 'server-error', 'unknown-number', 'forged', 'withheld-number',
+      'happy-hang-up', 'rings-again', 'call-back-books',
     ]);
   });
 

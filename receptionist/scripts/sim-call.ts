@@ -2,8 +2,11 @@
 // Usage: npm run sim-call -- <scenario> [--url http://localhost:3000] [--to +441632960001] [--slug demo-salon]
 // With no scenario it lists them. Needs VAPI_WEBHOOK_SECRET to match the server's.
 import { randomUUID } from 'node:crypto';
-import { scenarios } from '../src/voice/scenarios';
+import { scenarios as all } from '../src/voice/scenarios';
 import { playScenario } from '../src/voice/sim';
+
+/** Calls we make need a call-back to belong to, so they only run in the tests. */
+const scenarios = all.filter((s) => !s.outbound);
 
 function flag(name: string, fallback: string) {
   const i = process.argv.indexOf(`--${name}`);

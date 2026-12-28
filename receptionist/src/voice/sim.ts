@@ -21,6 +21,8 @@ export type Scenario = {
   endedReason: 'assistant-ended-call' | 'customer-ended-call';
   /** Send this secret instead of the real one (the forged-request scenario). */
   secret?: string;
+  /** We rang them: there is no ringing-in message, and it needs a call-back to belong to. */
+  outbound?: true;
 };
 
 export type PlayContext = { providerCallId: string; to: string; secret: string; startedAt: Date; onHook?: (name: string) => Promise<void> };
@@ -77,7 +79,7 @@ export async function playScenario(s: Scenario, send: Send, ctx: PlayContext): P
     played.push({ status: res.status, body });
     return body as { results?: { result?: string }[] } | null;
   };
-  await post({ type: 'assistant-request' });
+  if (!s.outbound) await post({ type: 'assistant-request' });
   const messages: { role: string; message: string }[] = [];
   let n = 0;
   for (const t of s.turns) {

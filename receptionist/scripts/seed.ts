@@ -33,6 +33,7 @@ async function main() {
 
   const [biz] = await db.insert(businesses).values({
     name: 'Demo Salon', slug: 'demo-salon', agentName: 'Sophie', phoneNumber: DEMO_NUMBER,
+    notifyMobile: '+447700900001', notifyEmail: 'owner@example.com',
     callerQuestions: [{ id: 'allergies', label: 'Allergies', question: 'Do you have any allergies we should know about?', required: false, serviceIds: null }],
     faqs: [
       { question: 'Where are you?', answer: '12 High Street, Manchester, M1 1AA. Parking on Back Lane.' },
@@ -49,7 +50,7 @@ async function main() {
   ]);
 
   const [sarah, james, priya] = await db.insert(staff).values([
-    { businessId: biz.id, name: 'Sarah', sortOrder: 0 },
+    { businessId: biz.id, name: 'Sarah', sortOrder: 0, mobile: '+447700900002', email: 'sarah@example.com', sendJobSheets: true },
     { businessId: biz.id, name: 'James', sortOrder: 1 },
     { businessId: biz.id, name: 'Priya', sortOrder: 2 },
   ]).returning();
