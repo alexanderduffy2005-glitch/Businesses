@@ -1,6 +1,6 @@
 import type { Db } from '@/db/client';
 import {
-  businesses, staff, services, staffServices, openingHours, staffHours, clients, bookings, calls,
+  businesses, staff, services, staffServices, openingHours, staffHours, clients, bookings, calls, subscriptions,
 } from '@/db/schema';
 
 /** Salon open Mon–Sat 09:00–17:00; Sarah works Mon–Fri 09:00–17:00 and does "Cut & colour" (60 min + 15 buffer). */
@@ -41,4 +41,10 @@ export async function addCall(db: Db, businessId: string, clientId: string | nul
     durationSeconds: 192, outcome: 'booked', summary: 'Wants a shade lighter.', ...opts,
   }).returning();
   return c;
+}
+
+/** A plan at £99 for 300 minutes, 25p after that, waiting for the owner's card. */
+export async function addPlan(db: Db, businessId: string, opts: Partial<typeof subscriptions.$inferInsert> = {}) {
+  const [s] = await db.insert(subscriptions).values({ businessId, monthlyPence: 9900, includedMinutes: 300, extraPence: 25, ...opts }).returning();
+  return s;
 }
