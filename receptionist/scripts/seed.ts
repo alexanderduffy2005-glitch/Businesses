@@ -32,7 +32,7 @@ async function main() {
   const hash = (p: string) => bcrypt.hash(p, 10);
 
   const [biz] = await db.insert(businesses).values({
-    name: 'Demo Salon', slug: 'demo-salon', agentName: 'Sophie', phoneNumber: DEMO_NUMBER,
+    name: 'Demo Salon', slug: 'demo-salon', stage: 'live', agentName: 'Sophie', phoneNumber: DEMO_NUMBER,
     notifyMobile: '+447700900001', notifyEmail: 'owner@example.com',
     callerQuestions: [{ id: 'allergies', label: 'Allergies', question: 'Do you have any allergies we should know about?', required: false, serviceIds: null }],
     faqs: [
@@ -40,7 +40,7 @@ async function main() {
       { question: 'How can I pay?', answer: 'Card or cash.' },
     ],
   }).returning();
-  const [other] = await db.insert(businesses).values({ name: 'Other Salon', slug: 'other-salon', phoneNumber: OTHER_NUMBER }).returning();
+  const [other] = await db.insert(businesses).values({ name: 'Other Salon', slug: 'other-salon', stage: 'live', phoneNumber: OTHER_NUMBER }).returning();
 
   await db.insert(users).values([
     { email: 'founder@example.com', name: 'Founder', role: 'founder', passwordHash: await hash('founder-pass') },

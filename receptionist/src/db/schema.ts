@@ -7,6 +7,8 @@ const id = () => uuid('id').primaryKey().defaultRandom();
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
 const tz = (name: string) => timestamp(name, { withTimezone: true });
 
+/** Practice: only approved people can ring or be messaged. */
+export const stageEnum = pgEnum('business_stage', ['practice', 'live']);
 export const roleEnum = pgEnum('role', ['founder', 'owner', 'staff']);
 export const bookingStatusEnum = pgEnum('booking_status', ['booked', 'cancelled']);
 export const bookingSourceEnum = pgEnum('booking_source', ['ai', 'owner']);
@@ -51,6 +53,11 @@ export const businesses = pgTable('businesses', {
   name: text('name').notNull(),
   slug: text('slug').notNull().unique(),
   phoneNumber: text('phone_number').unique(),
+  stage: stageEnum('stage').notNull().default('practice'),
+  /** The number their customers ring; a call that shows it has lost the caller's own. */
+  usualNumber: text('usual_number'),
+  /** The name texts come from. */
+  textSender: text('text_sender'),
   voiceId: text('voice_id'),
   minNoticeMinutes: integer('min_notice_minutes').notNull().default(120),
   cancelNoticeMinutes: integer('cancel_notice_minutes').notNull().default(1440),
@@ -81,6 +88,8 @@ export const businesses = pgTable('businesses', {
   agreementSignedOn: date('agreement_signed_on'),
   privacyLinkedOn: date('privacy_linked_on'),
   dpiaDoneOn: date('dpia_done_on'),
+  /** When a test call showed the caller's own number. */
+  callerIdCheckedOn: date('caller_id_checked_on'),
   createdAt: createdAt(),
 });
 
@@ -93,6 +102,15 @@ export const users = pgTable('users', {
   name: text('name').notNull(),
   role: roleEnum('role').notNull(),
   businessId: uuid('business_id').references(() => businesses.id, { onDelete: 'cascade' }),
+  /** Encrypted (core/two-step). Two-step sign-in is on only once twoStepOnAt is set. */
+  twoStepSecret: text('two_step_secret'),
+  twoStepOnAt: tz('two_step_on_at'),
+  /** The last code used, so nobody can use it again. */
+  twoStepLastStep: integer('two_step_last_step'),
+  /** Hashes of the backup codes not used yet. */
+  backupCodes: jsonb('backup_codes').$type<string[]>().notNull().default([]),
+  /** Going up by one signs this person out everywhere. */
+  sessionVersion: integer('session_version').notNull().default(0),
   createdAt: createdAt(),
 });
 
@@ -192,6 +210,12 @@ export const calls = pgTable('calls', {
   recordingUrl: text('recording_url'),
   /** Failed tries at copying it; those tried least go first. */
   recordingAttempts: integer('recording_attempts').notNull().default(0),
+  /** The phone company's own reference, needed to delete its copy. */
+  phoneCompanyCallId: text('phone_company_call_id'),
+  /** What the call cost us, in millionths of a dollar. */
+  costMicros: integer('cost_micros'),
+  /** When deleting the phone service's copy was arranged. */
+  copyQueuedAt: tz('copy_queued_at'),
   /** Set when the caller's details were removed; nothing may be written to the call after this. */
   erasedAt: tz('erased_at'),
   createdAt: createdAt(),
@@ -258,6 +282,7 @@ export const messages = pgTable('messages', {
   attempts: integer('attempts').notNull().default(0),
   claimedAt: tz('claimed_at'),
   sentAt: tz('sent_at'),
+  deliveredAt: tz('delivered_at'),
   error: text('error'),
   to: text('to'),
   subject: text('subject'),
@@ -293,6 +318,68 @@ export const company = pgTable('company', {
   id: integer('id').primaryKey().default(1),
   name: text('name').notNull().default(''),
   vatRegistered: boolean('vat_registered').notNull().default(false),
+  legalName: text('legal_name').notNull().default(''),
+  tradingName: text('trading_name').notNull().default(''),
+  address: text('address').notNull().default(''),
+  /** When a solicitor agreed to live businesses ringing people back. Until then they don't. */
+  callBacksAgreedOn: date('call_backs_agreed_on'),
+});
+
+/** The people a practice business may be rung by, and may message. */
+export const approvedContacts = pgTable('approved_contacts', {
+  id: id(),
+  name: text('name').notNull(),
+  mobile: text('mobile').unique(),
+  email: text('email').unique(),
+  createdAt: createdAt(),
+});
+
+/** Failed sign-ins. The key is a hash, never an email or address. */
+export const loginAttempts = pgTable('login_attempts', {
+  id: id(),
+  key: text('key').notNull(),
+  at: tz('at').notNull(),
+}, (t) => [index('login_attempts_key').on(t.key, t.at)]);
+
+export const passwordResets = pgTable('password_resets', {
+  tokenHash: text('token_hash').primaryKey(),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  expiresAt: tz('expires_at').notNull(),
+  usedAt: tz('used_at'),
+});
+
+/** Copies held by other companies, waiting to be deleted. It names no business, because it must outlive one. */
+export const remoteCopies = pgTable('remote_copies', {
+  id: id(),
+  provider: text('provider').notNull(),
+  ref: text('ref').notNull(),
+  dueAt: tz('due_at').notNull(),
+  attempts: integer('attempts').notNull().default(0),
+  lastError: text('last_error'),
+  createdAt: createdAt(),
+}, (t) => [unique('remote_copies_ref').on(t.provider, t.ref), index('remote_copies_due').on(t.dueAt)]);
+
+/** Small facts about how the app is running. */
+export const systemState = pgTable('system_state', {
+  key: text('key').primaryKey(),
+  value: jsonb('value').$type<unknown>().notNull(),
+  updatedAt: tz('updated_at').notNull(),
+});
+
+/** Problems the founder has been told about. */
+export const alerts = pgTable('alerts', {
+  key: text('key').primaryKey(),
+  text: text('text').notNull(),
+  firstAt: tz('first_at').notNull(),
+  lastSentAt: tz('last_sent_at'),
+});
+
+/** News that a message arrived or didn't, which came before we had saved the message's id. */
+export const deliveryNews = pgTable('delivery_news', {
+  providerId: text('provider_id').primaryKey(),
+  ok: boolean('ok').notNull(),
+  reason: text('reason').notNull().default(''),
+  at: tz('at').notNull(),
 });
 
 /** What a business pays. Money is whole pence, before VAT. */

@@ -50,6 +50,13 @@
       "when": 1798426076333,
       "tag": "0006_billing_privacy",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798467931076,
+      "tag": "0007_go_live",
+      "breakpoints": true
     }
   ]
 }

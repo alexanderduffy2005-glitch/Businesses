@@ -5,7 +5,7 @@ import {
 
 /** Salon open Mon–Sat 09:00–17:00; Sarah works Mon–Fri 09:00–17:00 and does "Cut & colour" (60 min + 15 buffer). */
 export async function seedSalon(db: Db, slug = 'salon') {
-  const [biz] = await db.insert(businesses).values({ name: `Salon ${slug}`, slug }).returning();
+  const [biz] = await db.insert(businesses).values({ name: `Salon ${slug}`, slug, stage: 'live' }).returning();
   const [sarah, james] = await db.insert(staff).values([
     { businessId: biz.id, name: 'Sarah', sortOrder: 0 },
     { businessId: biz.id, name: 'James', sortOrder: 1 },
