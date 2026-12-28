@@ -1,0 +1,109 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { eq } from 'drizzle-orm';
+import { createTestDb } from '@/test/db';
+import { seedSalon, addBooking } from '@/test/fixtures';
+import { businesses, calls, clients, messages } from '@/db/schema';
+import type { Db } from '@/db/client';
+import { startCall, endCall } from '../voice/call-lifecycle';
+import { runAction } from '../voice/actions';
+import { BasicJobSheetWriter } from '../voice/job-sheet';
+import { handleNotify, runTick, type TickDeps } from './tick';
+import { testSenders } from './senders';
+
+const fail = vi.hoisted(() => ({ events: false }));
+vi.mock('./queue', async (importOriginal) => {
+  const real = await importOriginal<typeof import('./queue')>();
+  return { ...real, processOutbox: (...a: Parameters<typeof real.processOutbox>) => {
+    if (fail.events) throw new Error('database went away');
+    return real.processOutbox(...a);
+  } };
+});
+
+const LINE = '+441632960001';
+const now = new Date('2027-01-04T10:00:00Z');
+
+let db: Db, s: Awaited<ReturnType<typeof seedSalon>>;
+beforeEach(async () => {
+  vi.stubEnv('PUBLIC_BASE_URL', 'https://app.test');
+  vi.stubEnv('VAPI_WEBHOOK_SECRET', 'x');
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  db = await createTestDb();
+  s = await seedSalon(db);
+  await db.update(businesses).set({ phoneNumber: LINE, notifyMobile: '+447700900001', notifyEmail: 'owner@example.com' }).where(eq(businesses.id, s.biz.id));
+});
+afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); fail.events = false; });
+
+const deps = (over: Partial<TickDeps> = {}): TickDeps => ({
+  db, now, writer: new BasicJobSheetWriter(), store: { put: async () => {}, get: async () => null },
+  fetchFn: (async () => new Response(new Uint8Array([1]))) as typeof fetch, senders: testSenders(), ...over,
+});
+/** A call that booked Jane in, ended, with its job sheet still to write. */
+async function bookedCall() {
+  const e = { providerCallId: 'v1', toNumber: LINE, fromNumber: '+447700900999', startedAt: new Date('2027-01-04T09:55:00Z') };
+  const active = (await startCall(db, e))!;
+  await runAction({ db, active, callerNumber: e.fromNumber, now }, 'book', { serviceId: s.cut.id, staffId: s.sarah.id, startsAt: '2027-01-06T10:00:00.000Z', name: 'Jane Doe' });
+  await endCall(db, { ...e, endedAt: now, endedReason: 'assistant-ended-call', transcript: [{ speaker: 'caller', text: 'Hi' }], recordingUrl: 'https://rec.test/1' });
+}
+
+describe('the minute-by-minute run', () => {
+  it('takes a finished call all the way to its messages, once', async () => {
+    await bookedCall();
+    expect(await runTick(deps())).toEqual({
+      stuckCalls: 0, jobSheets: 1, recordings: 1, events: 2, reminders: 0, reports: 1, sent: 3, failed: 0, skipped: 1, callBacks: 0, errors: [],
+    });
+    expect(await runTick(deps())).toMatchObject({ events: 0, sent: 0, skipped: 0 });
+  });
+
+  it('a job sheet that cannot be written yet does not hold up the client', async () => {
+    await bookedCall();
+    const r = await runTick(deps({ writer: { write: async () => { throw new Error('model down'); } } }));
+    expect(r).toMatchObject({ jobSheets: 0, sent: 1, errors: [] });
+  });
+
+  it('a recording that cannot be copied does not hold up messages', async () => {
+    await bookedCall();
+    expect(await runTick(deps({ fetchFn: async () => { throw new Error('offline'); } }))).toMatchObject({ recordings: 0, sent: 3 });
+  });
+
+  it('one part failing does not stop the rest', async () => {
+    fail.events = true;
+    await db.update(clients).set({ email: null }).where(eq(clients.id, s.emma.id));
+    await addBooking(db, s, new Date('2027-01-05T10:00:00Z'), { timeSetAt: new Date('2026-12-28T10:00:00Z') });
+    const r = await runTick(deps());
+    expect(r).toMatchObject({ errors: ['events'], sent: 1 });
+    expect(r.reminders).toBe(2);
+  });
+
+  it('refuses to start without the web address links point to', async () => {
+    vi.stubEnv('PUBLIC_BASE_URL', '');
+    await bookedCall();
+    await expect(runTick(deps())).rejects.toThrow('PUBLIC_BASE_URL is not set');
+    expect(await db.select().from(messages)).toHaveLength(0);
+    expect((await db.select().from(calls))[0].summaryStatus).toBe('pending');
+  });
+});
+
+describe('the web address that runs it', () => {
+  const post = (auth?: string) => handleNotify(new Request('https://app.test/api/notify', { method: 'POST', headers: auth ? { authorization: auth } : {} }), async () => deps());
+
+  it('needs the secret', async () => {
+    vi.stubEnv('NOTIFY_SECRET', 'let-me-in');
+    expect((await post()).status).toBe(401);
+    expect((await post('Bearer wrong')).status).toBe(401);
+    expect((await post('let-me-in')).status).toBe(401);
+    const ok = await post('Bearer let-me-in');
+    expect(ok.status).toBe(200);
+    expect(await ok.json()).toMatchObject({ errors: [] });
+    vi.stubEnv('NOTIFY_SECRET', '');
+    expect((await post('Bearer let-me-in')).status).toBe(401);
+    expect((await post('Bearer ')).status).toBe(401);
+  });
+
+  it('reports a failure as a failure, so whatever runs it can raise the alarm', async () => {
+    vi.stubEnv('NOTIFY_SECRET', 'let-me-in');
+    fail.events = true;
+    const r = await post('Bearer let-me-in');
+    expect(r.status).toBe(500);
+    expect(await r.json()).toMatchObject({ errors: ['events'] });
+  });
+});

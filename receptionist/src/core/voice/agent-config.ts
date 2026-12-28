@@ -102,6 +102,9 @@ export function buildSystemPrompt(st: Settings, now: Date, callBack = false): st
   ].join('\n');
 }
 
+/** The model the phone agent talks with. */
+export const voiceModel = () => process.env.VAPI_MODEL || 'claude-sonnet-5';
+
 export type AssistantConfig = {
   name: string;
   firstMessage: string;

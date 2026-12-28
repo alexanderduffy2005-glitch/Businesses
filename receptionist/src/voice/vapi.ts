@@ -1,15 +1,17 @@
 /** The only file that knows Vapi's message shapes (from @vapi-ai/server-sdk 3.0 types). Everything else uses neutral events. */
-import { timingSafeEqual } from 'node:crypto';
 import type { Db } from '@/db/client';
 import { calls, type TranscriptLine } from '@/db/schema';
 import { eq, sql } from 'drizzle-orm';
 import { getSettings } from '@/core/settings';
-import { buildAssistant } from '@/core/voice/agent-config';
+import { checkSecret } from '@/core/secret';
+import { buildAssistant, voiceModel } from '@/core/voice/agent-config';
 import { startCall, getActiveCall, endCall } from '@/core/voice/call-lifecycle';
 import { runAction, type ActionResult } from '@/core/voice/actions';
 import { summariseCall, type JobSheetWriter } from '@/core/voice/job-sheet';
 import { copyRecording, type RecordingStore } from '@/core/voice/recordings';
 import type { CallEnd, CallStart } from '@/core/voice/types';
+
+export { checkSecret };
 
 export type VoiceEvent =
   | { type: 'assistant-request'; start: CallStart }
@@ -78,12 +80,6 @@ export function parseVapi(body: unknown): VoiceEvent | null {
   };
 }
 
-export function checkSecret(header: string | null, secret: string | undefined): boolean {
-  if (!secret || !header) return false;
-  const a = Buffer.from(header), b = Buffer.from(secret);
-  return a.length === b.length && timingSafeEqual(a, b);
-}
-
 export function toolResultsResponse(results: { id: string; name: string; r: ActionResult }[]) {
   return {
     results: results.map(({ id, name, r }) => r.ok
@@ -120,7 +116,7 @@ export async function handleVoice(req: Request, deps: VoiceDeps): Promise<Respon
     if (!active) return json({ error: NOT_SET_UP });
     const base = (process.env.PUBLIC_BASE_URL ?? '').replace(/\/$/, '');
     const assistant = buildAssistant(await getSettings(db, active.businessId), deps.now(), {
-      serverUrl: `${base}/api/voice/vapi`, secret: secret!, model: process.env.VAPI_MODEL || 'claude-sonnet-5',
+      serverUrl: `${base}/api/voice/vapi`, secret: secret!, model: voiceModel(),
     });
     return json({ assistant });
   }

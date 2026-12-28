@@ -1,0 +1,58 @@
+/** The run that happens every minute: finishes off calls, then sends whatever is due. Running it twice at once is safe. */
+import type { Db } from '@/db/client';
+import { checkSecret } from '../secret';
+import { voiceModel } from '../voice/agent-config';
+import { closeStuckCalls } from '../voice/call-lifecycle';
+import { retryPendingSummaries, type JobSheetWriter } from '../voice/job-sheet';
+import { retryMissingRecordings, type RecordingStore } from '../voice/recordings';
+import { startCallbacks } from './callbacks';
+import { processOutbox } from './queue';
+import { queueReminders, queueWeeklyReports } from './scheduled';
+import { sendDue } from './send';
+import type { Senders } from './types';
+
+export type TickDeps = { db: Db; now: Date; writer: JobSheetWriter; store: RecordingStore; fetchFn: typeof fetch; senders: Senders };
+export type TickResult = {
+  stuckCalls: number; jobSheets: number; recordings: number; events: number; reminders: number; reports: number;
+  sent: number; failed: number; skipped: number; callBacks: number;
+  /** The parts that failed; the rest still ran. */
+  errors: string[];
+};
+
+export async function runTick(d: TickDeps): Promise<TickResult> {
+  const baseUrl = process.env.PUBLIC_BASE_URL;
+  if (!baseUrl) throw new Error('PUBLIC_BASE_URL is not set'); // messages would carry broken links
+  const { db, now } = d;
+  const errors: string[] = [];
+  const part = async <T>(name: string, run: () => Promise<T>, otherwise: T): Promise<T> => {
+    try { return await run(); } catch (e) {
+      console.error(`notify: ${name} failed`, e);
+      errors.push(name);
+      return otherwise;
+    }
+  };
+  const stuckCalls = await part('stuckCalls', () => closeStuckCalls(db, now), 0);
+  const recordings = await part('recordings', () => retryMissingRecordings(db, d.store, d.fetchFn), 0);
+  const jobSheets = await part('jobSheets', () => retryPendingSummaries(db, d.writer), 0);
+  const events = await part('events', () => processOutbox(db, now), 0);
+  const reminders = await part('reminders', () => queueReminders(db, now), 0);
+  const reports = await part('reports', () => queueWeeklyReports(db, now), 0);
+  const messages = await part('messages', () => sendDue(db, d.senders, now, baseUrl), { sent: 0, failed: 0, skipped: 0 });
+  const callBacks = await part('callBacks', () => startCallbacks(db, d.senders.dialler, now, {
+    baseUrl, secret: process.env.VAPI_WEBHOOK_SECRET ?? '', model: voiceModel(),
+  }), 0);
+  return { stuckCalls, jobSheets, recordings, events, reminders, reports, ...messages, callBacks, errors };
+}
+
+/** POST /api/notify with "Authorization: Bearer <NOTIFY_SECRET>": runs once, and answers 500 if any part failed. */
+export async function handleNotify(req: Request, deps: () => Promise<TickDeps>): Promise<Response> {
+  const sent = /^Bearer (.+)$/.exec(req.headers.get('authorization') ?? '')?.[1] ?? null;
+  if (!checkSecret(sent, process.env.NOTIFY_SECRET)) return new Response('Unauthorized', { status: 401 });
+  try {
+    const result = await runTick(await deps());
+    return Response.json(result, { status: result.errors.length ? 500 : 200 });
+  } catch (e) {
+    console.error('notify: could not run', e);
+    return Response.json({ errors: [e instanceof Error ? e.message : 'unknown'] }, { status: 500 });
+  }
+}
