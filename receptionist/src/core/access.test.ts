@@ -7,11 +7,11 @@ const owner: SessionUser = { id: 'o', role: 'owner', businessId: 'biz-a' };
 const staffUser: SessionUser = { id: 's', role: 'staff', businessId: 'biz-a' };
 
 describe('can', () => {
-  const actions = ['editSettings', 'editLockedService', 'viewBilling', 'manageBusinesses', 'viewCalls'] as const;
+  const actions = ['editSettings', 'editLockedService', 'viewBilling', 'manageBusinesses', 'viewCalls', 'managePersonalData'] as const;
   it.each([
-    [founder, [true, true, true, true, true]],
-    [owner, [true, false, false, false, true]],
-    [staffUser, [false, false, false, false, false]],
+    [founder, [true, true, true, true, true, true]],
+    [owner, [true, false, true, false, true, true]],
+    [staffUser, [false, false, false, false, false, false]],
   ] as const)('%o', (user, expected) => {
     expect(actions.map((a) => can(user, a))).toEqual(expected);
   });

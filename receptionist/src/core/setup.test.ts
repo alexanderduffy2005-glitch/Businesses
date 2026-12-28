@@ -154,3 +154,20 @@ describe('setup', () => {
     });
   });
 });
+
+describe('data protection settings', () => {
+  it('an owner may change how long recordings are kept, within limits, but not the go-live list', async () => {
+    const db = await createTestDb();
+    const { biz } = await seedSalon(db);
+    const owner = ownerOf(biz.id);
+    for (const recordingDays of [30, 365]) expect((await updateBusiness(db, owner, biz.id, { recordingDays })).recordingDays).toBe(recordingDays);
+    for (const recordingDays of [29, 366]) await expect(updateBusiness(db, owner, biz.id, { recordingDays })).rejects.toThrow('Keep recordings for 30 to 365 days');
+    expect((await updateBusiness(db, owner, biz.id, { privacyContact: ' hello@salon.test ' })).privacyContact).toBe('hello@salon.test');
+    expect((await updateBusiness(db, owner, biz.id, { privacyContact: ' ' })).privacyContact).toBeNull();
+    await expect(updateBusiness(db, owner, biz.id, { handlesHealth: true })).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(updateBusiness(db, owner, biz.id, { agreementSignedOn: '2027-01-04' })).rejects.toBeInstanceOf(ForbiddenError);
+    expect(await updateBusiness(db, founder, biz.id, { handlesHealth: true, agreementSignedOn: '2027-01-04', dpiaDoneOn: null }))
+      .toMatchObject({ handlesHealth: true, agreementSignedOn: '2027-01-04', dpiaDoneOn: null });
+    await expect(updateBusiness(db, founder, biz.id, { privacyLinkedOn: '2027-02-30' })).rejects.toThrow('Enter a real date');
+  });
+});

@@ -19,6 +19,9 @@ export function addDays(date: string, n: number): string {
   return t.toISOString().slice(0, 10);
 }
 
+/** A calendar date that exists, written YYYY-MM-DD. */
+export const isRealDate = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString().slice(0, 10) === v;
+
 const fmt = (opts: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en-GB', { timeZone: TIMEZONE, ...opts });
 export const formatTime = (d: Date) => fmt({ hour: '2-digit', minute: '2-digit', hour12: false }).format(d);
 export const formatDay = (d: Date) => fmt({ weekday: 'short', day: 'numeric', month: 'short' }).format(d);

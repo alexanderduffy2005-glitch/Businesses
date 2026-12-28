@@ -8,6 +8,7 @@ import {
 import { can, resolveBusinessId, type SessionUser, type Role } from './access';
 import { ForbiddenError, NotFoundError } from './errors';
 import { isUkMobile, normaliseUkPhone } from './phone';
+import { isRealDate } from './time';
 
 export class ValidationError extends Error {
   constructor(message: string) { super(message); this.name = 'ValidationError'; }
@@ -28,6 +29,9 @@ const mobile = z.string().trim().nullable().transform((v, ctx) => {
 });
 const email = z.string().trim().toLowerCase().max(200).nullable().transform((v) => v || null)
   .pipe(z.string().email('Enter a valid email').nullable());
+
+/** "2027-01-04"; blank means not done yet. */
+const day = z.string().trim().nullable().transform((v) => v || null).refine((v) => v === null || isRealDate(v), 'Enter a real date');
 
 function parse<T>(schema: z.ZodType<T>, value: unknown): T {
   const r = schema.safeParse(value);
@@ -83,9 +87,15 @@ const businessPatch = z.object({
   notifyEmail: email,
   callBackHangUps: z.boolean(),
   privateMessages: z.boolean(),
+  recordingDays: z.number().int().min(30, 'Keep recordings for 30 to 365 days').max(365, 'Keep recordings for 30 to 365 days'),
+  privacyContact: z.string().trim().max(200).nullable().transform((v) => v || null),
+  handlesHealth: z.boolean(),
+  agreementSignedOn: day,
+  privacyLinkedOn: day,
+  dpiaDoneOn: day,
 }).partial();
 export type BusinessPatch = z.infer<typeof businessPatch>;
-const OWNER_FIELDS = new Set(['notificationPrefs', 'notifyMobile', 'notifyEmail', 'callBackHangUps']);
+const OWNER_FIELDS = new Set(['notificationPrefs', 'notifyMobile', 'notifyEmail', 'callBackHangUps', 'recordingDays', 'privacyContact']);
 
 export async function updateBusiness(db: Db, actor: SessionUser, businessId: string, input: BusinessPatch): Promise<Business> {
   guard(actor, businessId);

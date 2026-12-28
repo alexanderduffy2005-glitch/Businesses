@@ -1,5 +1,5 @@
 import {
-  pgTable, pgEnum, uuid, text, timestamp, integer, boolean, jsonb, time, primaryKey, unique, uniqueIndex, index,
+  type AnyPgColumn, pgTable, pgEnum, uuid, text, timestamp, integer, boolean, jsonb, time, date, primaryKey, unique, uniqueIndex, index,
 } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 
@@ -16,11 +16,14 @@ export const callOutcomeEnum = pgEnum('call_outcome', [
 export const inboxKindEnum = pgEnum('inbox_kind', ['message', 'lead', 'callback']);
 export const callStatusEnum = pgEnum('call_status', ['in_progress', 'ended']);
 export const callDirectionEnum = pgEnum('call_direction', ['inbound', 'outbound']);
-export const audienceEnum = pgEnum('message_audience', ['owner', 'staff', 'client']);
+export const audienceEnum = pgEnum('message_audience', ['owner', 'staff', 'client', 'founder']);
 export const channelEnum = pgEnum('message_channel', ['sms', 'email']);
 export const messageStatusEnum = pgEnum('message_status', ['queued', 'sending', 'sent', 'failed', 'skipped', 'unsure']);
 export const callbackStatusEnum = pgEnum('callback_status', ['queued', 'dialling', 'done', 'cancelled', 'failed']);
 export const summaryStatusEnum = pgEnum('summary_status', ['none', 'pending', 'done', 'failed']);
+
+export const subscriptionStatusEnum = pgEnum('subscription_status', ['awaiting', 'trial', 'active', 'ended']);
+export const invoiceStatusEnum = pgEnum('invoice_status', ['open', 'paid', 'failed', 'void']);
 
 export type Faq = { question: string; answer: string };
 export type TranscriptLine = { speaker: 'agent' | 'caller'; text: string };
@@ -39,6 +42,9 @@ export type JobSheet = {
   /** Did the caller get what they rang for? Absent on older sheets. */
   resolved?: boolean;
 };
+
+/** One line of a bill, before VAT. `key` ties a line of extra minutes to the billing month it is for. */
+export type InvoiceLine = { description: string; pence: number; key?: string };
 
 export const businesses = pgTable('businesses', {
   id: id(),
@@ -63,6 +69,18 @@ export const businesses = pgTable('businesses', {
   callBackHangUps: boolean('call_back_hang_ups').notNull().default(true),
   /** Keep services, answers and job sheets out of every message (health businesses). */
   privateMessages: boolean('private_messages').notNull().default(false),
+  /** Set while the founder has stopped the phone line. */
+  phonePausedAt: tz('phone_paused_at'),
+  /** Set when the business left; everything but its invoices is deleted 30 days later. */
+  closedAt: tz('closed_at'),
+  recordingDays: integer('recording_days').notNull().default(90),
+  /** Who callers can ask about their data, shown on the privacy page. */
+  privacyContact: text('privacy_contact'),
+  /** Callers may mention their health. */
+  handlesHealth: boolean('handles_health').notNull().default(false),
+  agreementSignedOn: date('agreement_signed_on'),
+  privacyLinkedOn: date('privacy_linked_on'),
+  dpiaDoneOn: date('dpia_done_on'),
   createdAt: createdAt(),
 });
 
@@ -174,6 +192,8 @@ export const calls = pgTable('calls', {
   recordingUrl: text('recording_url'),
   /** Failed tries at copying it; those tried least go first. */
   recordingAttempts: integer('recording_attempts').notNull().default(0),
+  /** Set when the caller's details were removed; nothing may be written to the call after this. */
+  erasedAt: tz('erased_at'),
   createdAt: createdAt(),
 }, (t) => [index('calls_business_started').on(t.businessId, t.startedAt)]);
 
@@ -268,6 +288,104 @@ export const callbacks = pgTable('callbacks', {
   uniqueIndex('callbacks_one_waiting').on(t.businessId, t.phone).where(sql`status in ('queued', 'dialling')`),
 ]);
 
+/** The founder's own company: a single row. */
+export const company = pgTable('company', {
+  id: integer('id').primaryKey().default(1),
+  name: text('name').notNull().default(''),
+  vatRegistered: boolean('vat_registered').notNull().default(false),
+});
+
+/** What a business pays. Money is whole pence, before VAT. */
+export const subscriptions = pgTable('subscriptions', {
+  id: id(),
+  businessId: businessId(),
+  status: subscriptionStatusEnum('status').notNull().default('awaiting'),
+  monthlyPence: integer('monthly_pence').notNull(),
+  includedMinutes: integer('included_minutes').notNull(),
+  extraPence: integer('extra_pence').notNull(),
+  trialDays: integer('trial_days').notNull().default(0),
+  /** A change waiting for the next billing month: all three set, or none. */
+  nextMonthlyPence: integer('next_monthly_pence'),
+  nextIncludedMinutes: integer('next_included_minutes'),
+  nextExtraPence: integer('next_extra_pence'),
+  /** The first day of the first paid month; every later month is counted from it. */
+  anchorOn: date('anchor_on'),
+  /** The day after the last paid month, once the plan has been told to end. */
+  endsOn: date('ends_on'),
+  providerCustomerId: text('provider_customer_id'),
+  providerSubscriptionId: text('provider_subscription_id').unique(),
+  createdAt: createdAt(),
+}, (t) => [uniqueIndex('subscriptions_one_live').on(t.businessId).where(sql`status <> 'ended'`)]);
+
+/** One billing month (or the trial), with the prices it was started at. The end date is the day after the last. */
+export const billingPeriods = pgTable('billing_periods', {
+  id: id(),
+  businessId: businessId(),
+  subscriptionId: uuid('subscription_id').notNull().references(() => subscriptions.id, { onDelete: 'cascade' }),
+  /** 0 is the trial; paid months count from 1. */
+  seq: integer('seq').notNull(),
+  startsOn: date('starts_on').notNull(),
+  endsOn: date('ends_on').notNull(),
+  monthlyPence: integer('monthly_pence').notNull(),
+  includedMinutes: integer('included_minutes').notNull(),
+  extraPence: integer('extra_pence').notNull(),
+  /** These three are null until the month is over and has been added up. */
+  usedSeconds: integer('used_seconds'),
+  extraMinutes: integer('extra_minutes'),
+  extrasPence: integer('extras_pence'),
+  extrasSentAt: tz('extras_sent_at'),
+  /** The bill the extra minutes went on. */
+  invoiceId: uuid('invoice_id').references((): AnyPgColumn => invoices.id, { onDelete: 'set null' }),
+}, (t) => [unique('billing_periods_start').on(t.subscriptionId, t.startsOn)]);
+
+/** Bills outlive the business: accounts have to be kept. */
+export const invoices = pgTable('invoices', {
+  id: id(),
+  businessId: uuid('business_id').references(() => businesses.id, { onDelete: 'set null' }),
+  businessName: text('business_name').notNull(),
+  subscriptionId: uuid('subscription_id').references(() => subscriptions.id, { onDelete: 'set null' }),
+  providerInvoiceId: text('provider_invoice_id').notNull().unique(),
+  number: text('number'),
+  status: invoiceStatusEnum('status').notNull(),
+  lines: jsonb('lines').$type<InvoiceLine[]>().notNull().default([]),
+  vatPence: integer('vat_pence').notNull().default(0),
+  totalPence: integer('total_pence').notNull(),
+  issuedAt: tz('issued_at').notNull(),
+  paidAt: tz('paid_at'),
+  firstFailedAt: tz('first_failed_at'),
+  /** When the newest news about it happened; older news is ignored. */
+  lastEventAt: tz('last_event_at').notNull(),
+  url: text('url'),
+  createdAt: createdAt(),
+}, (t) => [index('invoices_business').on(t.businessId, t.issuedAt)]);
+
+/** News from the payments service that has been dealt with, so a repeat does nothing. */
+export const paymentEvents = pgTable('payment_events', {
+  id: text('id').primaryKey(),
+  type: text('type').notNull(),
+  receivedAt: tz('received_at').notNull().defaultNow(),
+});
+
+/** Who opened, played, downloaded or deleted a caller's details. */
+export const accessLog = pgTable('access_log', {
+  id: id(),
+  businessId: businessId(),
+  userId: uuid('user_id').references(() => users.id, { onDelete: 'set null' }),
+  userName: text('user_name').notNull(),
+  action: text('action').notNull(),
+  targetId: uuid('target_id'),
+  createdAt: createdAt(),
+}, (t) => [index('access_log_business').on(t.businessId, t.createdAt)]);
+
+/** The UK date each once-a-day job last ran. */
+export const jobRuns = pgTable('job_runs', {
+  name: text('name').primaryKey(),
+  lastRunOn: date('last_run_on').notNull(),
+});
+
+export type Subscription = typeof subscriptions.$inferSelect;
+export type BillingPeriod = typeof billingPeriods.$inferSelect;
+export type Invoice = typeof invoices.$inferSelect;
 export type Message = typeof messages.$inferSelect;
 export type Callback = typeof callbacks.$inferSelect;
 export type Business = typeof businesses.$inferSelect;
