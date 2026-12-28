@@ -62,7 +62,7 @@ describe('the billing page', () => {
     await addPlan(db, biz.id);
     await playPayment(db, biz.id, 'sign-up', at('2027-01-01T10:00'));
     for (const durationSeconds of [61, 192, 5]) await addCall(db, biz.id, null, { startedAt: at('2027-01-05T10:00'), durationSeconds });
-    const shown = (await listCalls(db, biz.id)).rows.reduce((n, c) => n + c.durationSeconds, 0);
+    const shown = (await listCalls(db, biz.id, {})).rows.reduce((n, c) => n + c.durationSeconds, 0);
     expect((await billingView(db, founder, biz.id, at('2027-01-06T10:00'))).used).toBe(toMinutes(shown));
   });
 });
