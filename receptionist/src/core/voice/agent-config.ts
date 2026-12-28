@@ -119,7 +119,7 @@ export type AssistantConfig = {
 /** The business's own greeting, or the standard one. Either way the caller hears that the call is recorded. */
 function greeting(own: string | null, name: string, agentName: string) {
   if (!own?.trim()) return `Hi, thanks for calling ${name}, this is ${agentName}. Just so you know, calls are recorded. How can I help?`;
-  return /record/i.test(own) ? own : `${own.trim()} Just so you know, calls are recorded.`;
+  return /\b(is|are|be|being)\s+recorded\b|\bwe\s+(may\s+)?record\b/i.test(own) ? own : `${own.trim()} Just so you know, calls are recorded.`;
 }
 
 /** What someone hears when we ring them back. */

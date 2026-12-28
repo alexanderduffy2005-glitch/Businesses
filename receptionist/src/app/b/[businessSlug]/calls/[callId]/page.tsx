@@ -38,7 +38,7 @@ export default async function CallPage({ params }: { params: Promise<{ businessS
       {can(user, 'managePersonalData') && !c.clientId && c.fromNumber !== DELETED && <section className="card stack">
         <h2>Their data</h2>
         <ConfirmDelete action={deleteCallerAction.bind(null, business.slug, c.id)} expected="delete" label="Type delete to confirm" button="Delete this caller">
-          {c.fromNumber === 'withheld' ? 'This removes the recording, transcript and messages from this call for good.' : 'This removes the number, recordings, transcripts and messages from every call they have made, for good.'} It can&apos;t be undone.
+          {c.fromNumber === 'withheld' ? 'This removes the recording, transcript and messages from this call for good.' : 'This removes the number, recordings, transcripts and messages from every call they have made, for good, even one where they booked for someone else. That booking stays.'} It can&apos;t be undone.
         </ConfirmDelete>
       </section>}
     </div>

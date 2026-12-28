@@ -59,8 +59,8 @@ The business answers, because they are its clients. If someone comes to you, pas
 | They want | What to do | By when |
 |---|---|---|
 | **A copy** | Client's page → **Download their data**. Open it and read it before sending: take out anything about other people. Send it in a safe way | One month |
-| **A correction** | Change it on the client's or booking's page | One month |
-| **Deletion** | Client's page → **Delete this client**. Bookings still to come must be cancelled first. For a caller who isn't a client, use **Delete this caller** on the call's page. Then ask the phone, text and email services to delete their copies. [The steps for each are to be confirmed at go-live] | One month |
+| **A correction** | Email address: client's page → **Change email address**. There is no button yet for a name, phone number or address, so ask whoever looks after the app | One month |
+| **Deletion** | Client's page → **Delete this client**. Bookings still to come must be cancelled first, and the app waits until everyone has been told. For a caller who isn't a client, use **Delete this caller** on the call's page. Then ask the phone, text and email services to delete their copies. [The steps for each are to be confirmed at go-live] | One month |
 | **To complain** | Reply to say you have it, look into it, and tell them the result. Tell them they can also go to the ICO | Say you have it within 30 days |
 
 Write down what was asked, when, and what you did.

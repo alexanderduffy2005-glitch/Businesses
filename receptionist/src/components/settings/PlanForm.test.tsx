@@ -10,7 +10,7 @@ vi.mock('@/lib/settings-actions', () => Object.fromEntries(['savePlanAction', 's
 const sub = (patch: Partial<Subscription> = {}) => ({
   id: 's', status: 'active', monthlyPence: 9950, includedMinutes: 300, extraPence: 25, trialDays: 0, nextMonthlyPence: null, nextIncludedMinutes: null, nextExtraPence: null, endsOn: null, ...patch,
 }) as Subscription;
-const show = (s: Subscription | null, testMode = true) => render(<PlanForm businessId="b" sub={s} from="2027-02-01" vat={false} testMode={testMode} />);
+const show = (s: Subscription | null, testMode = true, unpaid = false) => render(<PlanForm businessId="b" sub={s} from="2027-02-01" vat={false} testMode={testMode} unpaid={unpaid} />);
 
 describe('PlanForm', () => {
   it('starts empty: there are no default prices', () => {
@@ -27,6 +27,11 @@ describe('PlanForm', () => {
     expect(screen.getByText(/Changes start on 1 February/)).toBeInTheDocument();
     expect(screen.queryByLabelText('Free trial (days)')).toBeNull();
     expect(screen.getByText('Pretend: the next bill fails')).toBeInTheDocument();
+  });
+
+  it('can still pretend the last bill was paid after the plan has ended', () => {
+    show(null, true, true);
+    expect(screen.getByText('Pretend: the next bill is paid')).toBeInTheDocument();
   });
 
   it('offers the payment link while waiting for a card, and no pretending with real payments', () => {

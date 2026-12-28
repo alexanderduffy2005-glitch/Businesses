@@ -4,8 +4,8 @@ import { can } from '@/core/access';
 import { getCompany } from '@/core/billing/company';
 import { billingEmail } from '@/core/billing/emails';
 import { getPayments } from '@/core/billing/payments';
-import { liveSubscription } from '@/core/billing/plans';
-import { playPayment } from '@/core/billing/test-payments';
+import { latestSubscription } from '@/core/billing/periods';
+import { payFailedBill, playPayment } from '@/core/billing/test-payments';
 import { requireBusiness } from '@/lib/session';
 
 async function billing(slug: string) {
@@ -20,8 +20,9 @@ async function billing(slug: string) {
 /** To the page where the owner enters a card, or changes the one they have. */
 export async function openPaymentPage(slug: string): Promise<void> {
   const { db, business, payments, page, returnUrl } = await billing(slug);
-  const sub = await liveSubscription(db, business.id);
-  if (!sub) redirect(page);
+  // A plan that has ended may still have a bill to pay.
+  const sub = await latestSubscription(db, business.id);
+  if (!sub || (sub.status === 'ended' && !sub.providerCustomerId)) redirect(page);
   const { url } = sub.providerCustomerId
     ? await payments.cardPage({ providerCustomerId: sub.providerCustomerId, returnUrl })
     : await payments.startCheckout({
@@ -30,10 +31,10 @@ export async function openPaymentPage(slug: string): Promise<void> {
   redirect(url);
 }
 
-/** Test mode only: "pays" whatever is waiting to be paid. */
-export async function pretendPay(slug: string): Promise<void> {
+/** Test mode only: signs up, or "pays" the one failed bill the page showed. In a second tab, or pressed twice, it does nothing more. */
+export async function pretendPay(slug: string, what: string): Promise<void> {
   const { db, business, page } = await billing(slug);
-  const sub = await liveSubscription(db, business.id);
-  await playPayment(db, business.id, sub?.status === 'awaiting' ? 'sign-up' : 'paid', new Date());
+  if (what === 'sign-up') await playPayment(db, business.id, 'sign-up', new Date());
+  else await payFailedBill(db, business.id, what, new Date());
   redirect(page);
 }

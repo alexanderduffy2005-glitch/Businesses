@@ -65,7 +65,7 @@ The Business agrees to the companies below. The Provider gives [30] days' writte
 | Phone calls and the AI voice | To be confirmed at go-live | Caller's number, the live call, its recording and written copy, and the caller's name and next bookings if known | To be confirmed at go-live |
 | Phone numbers and texts | To be confirmed at go-live | Phone numbers and the wording of texts | To be confirmed at go-live |
 | Email | To be confirmed at go-live | Email addresses and the wording of emails, including job sheets | To be confirmed at go-live |
-| AI writing of job sheets | To be confirmed at go-live | The written copy of the call and what was booked | To be confirmed at go-live |
+| AI writing of job sheets | To be confirmed at go-live | The written copy of the call, what was booked, the caller's name, phone number and address, and their answers and messages | To be confirmed at go-live |
 | Hosting, database and recordings | To be confirmed at go-live | Everything the app stores | To be confirmed at go-live |
 | Payments | To be confirmed at go-live | The Business's own billing details. Nothing about its clients | To be confirmed at go-live |
 
@@ -81,7 +81,7 @@ The Provider does not send the information outside the UK unless UK law allows i
 |---|---|
 | Call recordings | [90] days. The Business can choose 30 to 365 in Settings |
 | Written calls and job sheets of known clients | Until the Business deletes the client |
-| Calls from people who never became clients | 12 months |
+| Calls and details of people who never booked | 12 months |
 | Wording of texts and emails | 90 days |
 | The record of who opened what | 12 months |
 

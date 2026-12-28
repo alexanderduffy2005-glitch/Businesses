@@ -41,7 +41,7 @@ Likelihood and harm are each low, medium or high, before anything is done about 
 | **Someone needs urgent help** and is talking to a machine | Low | High | Told to say "ring 999", or 111 for urgent medical help, and to stop booking | Test it with several made-up emergencies before going live | [ ] |
 | **People don't realise it is AI** | Medium | Medium | Says so honestly if asked. The privacy page says calls are answered by AI | Say so on the website next to the phone number. [Decide whether the greeting should say it] | [ ] |
 | **A child rings** | Low | Medium | Nothing special: it books or takes a message as for anyone | Decide what the Business does about bookings for under-18s, and add it to the questions and answers | [ ] |
-| **Information is kept too long** | Low | Medium | Deletes recordings, old messages and never-clients' calls by itself. One client can be deleted at any time | Set the recording days to the shortest that works | [ ] |
+| **Information is kept too long** | Low | Medium | Deletes recordings, old messages and calls from people who never booked by itself. One client can be deleted at any time | Set the recording days to the shortest that works | [ ] |
 
 ## 4. Before going live
 

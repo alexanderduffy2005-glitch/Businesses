@@ -1,7 +1,7 @@
 /** What the billing screens show. */
-import { asc, desc, eq, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, isNull, sql } from 'drizzle-orm';
 import type { Db } from '@/db/client';
-import { businesses, invoices, type BillingPeriod, type Invoice, type Subscription } from '@/db/schema';
+import { billingPeriods, businesses, invoices, type BillingPeriod, type Invoice, type Subscription } from '@/db/schema';
 import { can, resolveBusinessId, type SessionUser } from '../access';
 import { ForbiddenError } from '../errors';
 import { TIMEZONE } from '../availability';
@@ -22,6 +22,8 @@ const billDate = (d: Date) => new Intl.DateTimeFormat('en-GB', { timeZone: TIMEZ
 
 export type BillingView = {
   status: PayStatus; plan: string | null; trialDays: number;
+  /** A plan is set up but no card entered. The oldest bill that failed, if any: it can be paid even after the plan has ended. */
+  waiting: boolean; unpaid: string | null;
   /** The month being counted, e.g. "1–31 January", and the minutes used in it. */
   month: string; used: number; included: number | null; resetsOn: string | null;
   /** A change on its way, in words. */
@@ -54,6 +56,7 @@ export async function billingView(db: Db, user: SessionUser, businessId: string,
   const next = running(sub) && !sub.endsOn ? nextPrices(sub) : null;
   return {
     status, plan: running(sub) ? planLine(sub, vat) : null, trialDays: sub?.trialDays ?? 0,
+    waiting: sub?.status === 'awaiting', unpaid: bills.findLast((b) => b.status === 'failed')?.id ?? null,
     month: dateRange(span.startsOn, span.endsOn), used, included: period?.includedMinutes ?? null,
     resetsOn: period && !sub?.endsOn ? formatDate(period.endsOn) : null,
     next: next && period ? `From ${formatDate(period.endsOn)}: ${planLine(next, vat)}` : null,
@@ -63,6 +66,14 @@ export async function billingView(db: Db, user: SessionUser, businessId: string,
       extras: b.lines.filter((l) => l.key).map((l) => l.description.split(',')[0]).join(', ') || null,
     })),
   };
+}
+
+/** Whether anything is left to pay: a failed bill, or extra minutes not on a bill yet. */
+export async function hasUnpaid(db: Db, businessId: string): Promise<boolean> {
+  const [failed] = await db.select({ id: invoices.id }).from(invoices).where(and(eq(invoices.businessId, businessId), eq(invoices.status, 'failed'))).limit(1);
+  const [extras] = await db.select({ id: billingPeriods.id }).from(billingPeriods)
+    .where(and(eq(billingPeriods.businessId, businessId), gt(billingPeriods.extrasPence, 0), isNull(billingPeriods.invoiceId))).limit(1);
+  return !!failed || !!extras;
 }
 
 export type BillingRow = {

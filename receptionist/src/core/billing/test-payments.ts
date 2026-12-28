@@ -47,7 +47,7 @@ export async function playPayment(db: Db, businessId: string, what: 'sign-up' | 
   const send = (e: { id: string } & Partial<PaymentEvent>) => applyPaymentEvent(db, { ...e, at: now, subscriptionId: sub.id } as PaymentEvent);
   if (what === 'sign-up') {
     const signedUp = await send({ id: `test-evt-${sub.id}`, type: 'subscribed', providerCustomerId: `test-cus-${businessId}`, providerSubscriptionId: `test-sub-${sub.id}` });
-    if (sub.trialDays > 0) return signedUp;
+    if (sub.trialDays > 0 || signedUp === 'ignored') return signedUp;
     return send({ id: `test-evt-${sub.id}-1-paid`, type: 'invoice', invoice: await nextBill(db, sub, 1, 'paid', now) });
   }
   if (sub.status === 'awaiting' || sub.status === 'trial') return 'ignored';
@@ -55,6 +55,15 @@ export async function playPayment(db: Db, businessId: string, what: 'sign-up' | 
   const invoice = await nextBill(db, sub, Number(n) + 1, what, now);
   if (!invoice.lines.length) return 'ignored';
   return send({ id: `test-evt-${sub.id}-${Number(n) + 1}-${what}-${now.getTime()}`, type: 'invoice', invoice });
+}
+
+/** Pretends the owner paid one bill that had failed. Pressing it again does nothing. */
+export async function payFailedBill(db: Db, businessId: string, invoiceId: string, now: Date): Promise<'done' | 'repeat' | 'ignored'> {
+  if (!testMode()) throw new Error('Live payments are not available yet');
+  if (!z.string().uuid().safeParse(invoiceId).success) return 'ignored';
+  const [bill] = await db.select().from(invoices).where(and(eq(invoices.id, invoiceId), eq(invoices.businessId, businessId), eq(invoices.status, 'failed')));
+  if (!bill?.subscriptionId) return 'ignored';
+  return applyPaymentEvent(db, { id: `test-evt-${bill.id}-paid`, at: now, subscriptionId: bill.subscriptionId, type: 'invoice', invoice: { ...bill, status: 'paid' } });
 }
 
 /** The plan's n-th bill: the monthly fee while the plan runs, and any extra minutes not billed yet. */

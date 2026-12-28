@@ -21,6 +21,7 @@ beforeEach(async () => {
   [files, broken] = [new Set(), null];
   db = await createTestDb();
   s = await seedSalon(db);
+  await addBooking(db, s, daysAgo(700)); // Emma is a client
 });
 const recorded = async (startedAt: Date, opts: Partial<typeof calls.$inferInsert> = {}, biz = s.biz.id) => {
   const id = crypto.randomUUID();
@@ -68,6 +69,25 @@ describe('callers who never became clients', () => {
     const elsewhere = await recorded(daysAgo(900)); // a client of another business, not of this one
     expect((await runCleanUp(db, store, NOW)).callers).toBe(1);
     expect([(await callRow(linked.id)).summary, (await callRow(earlier.id)).summary, (await callRow(elsewhere.id)).summary]).toEqual(['Hers', 'Before she was a client', null]);
+  });
+
+  it('go even if they left a message, which gave them a client record', async () => {
+    const long = localDateTime('2027-02-09', 600), recent = localDateTime('2027-02-11', 600);
+    const add = async (name: string, phone: string, last: Date) => {
+      const [c] = await db.insert(clients).values({ businessId: s.biz.id, name, phone, createdAt: long }).returning();
+      for (const startedAt of [long, last]) {
+        const call = await recorded(startedAt, { clientId: c.id, fromNumber: phone, summary: `${name} asked about perms` });
+        await db.insert(inboxItems).values({ businessId: s.biz.id, callId: call.id, clientId: c.id, kind: 'message', body: `${name} asked`, data: {} });
+      }
+      return c;
+    };
+    await add('Vera', UNKNOWN, long);
+    await add('Wendy', '+447700900778', recent);
+    expect(await runCleanUp(db, store, NOW)).toMatchObject({ callers: 3, clients: 1 });
+    expect([...(await findText(db, 'Vera')), ...(await findText(db, '7700900777'))]).toEqual([]);
+    const left = await db.select().from(calls).where(eq(calls.fromNumber, '+447700900778'));
+    expect(left.map((c) => c.startedAt)).toEqual([recent]); // the old call goes; the recent one, and who it was, stay
+    expect((await db.select().from(clients).where(eq(clients.businessId, s.biz.id))).map((c) => c.name).sort()).toEqual(['Emma Clarke', 'Wendy']);
   });
 
   it('finishes a deletion that was interrupted', async () => {

@@ -110,7 +110,7 @@ async function main() {
     mk(tom, trim, james, tomDate, '09:00'),
     mk(grace, nails, priya, tomDate, '14:00'),
     mk(daniel, cut, sarah, tomDate, '11:00', { source: 'owner' }),
-    mk(sofia, cut, sarah, nextWorkingDay(tomDate), '10:00'),
+    mk(sofia, cut, james, nextWorkingDay(tomDate), '10:00'),
     mk(emma, nails, priya, nextWorkingDay(tomDate), '15:00'),
     mk(tom, trim, james, nextWorkingDay(nextWorkingDay(tomDate)), '12:00'),
   ]);

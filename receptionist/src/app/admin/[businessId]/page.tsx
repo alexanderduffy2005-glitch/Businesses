@@ -14,6 +14,7 @@ import { deletedOn, upcomingBookings } from '@/core/privacy/closing';
 import { formatDateTime, localDate } from '@/core/time';
 import { goLiveList } from '@/core/go-live';
 import { closeBusinessAction, pausePhoneAction, reopenBusinessAction, saveGoLiveAction } from '@/lib/settings-actions';
+import { hasUnpaid } from '@/core/billing/view';
 import { PlanForm } from '@/components/settings/PlanForm';
 import { SettingsForms } from '@/components/settings/SettingsForms';
 
@@ -50,7 +51,7 @@ export default async function AdminBusiness({ params }: { params: Promise<{ busi
       </section>
       <section className="card" id="plan" style={{ maxWidth: 900 }}>
         <h2>Plan</h2>
-        <PlanForm businessId={businessId} sub={sub} from={sub ? (await lastPeriod(db, sub.id))?.endsOn ?? null : null} vat={(await getCompany(db)).vatRegistered} testMode={testMode()} />
+        <PlanForm businessId={businessId} sub={sub} from={sub ? (await lastPeriod(db, sub.id))?.endsOn ?? null : null} vat={(await getCompany(db)).vatRegistered} testMode={testMode()} unpaid={await hasUnpaid(db, businessId)} />
       </section>
       <section className="card stack" id="line" style={{ maxWidth: 900 }}>
         <h2>Phone line</h2>

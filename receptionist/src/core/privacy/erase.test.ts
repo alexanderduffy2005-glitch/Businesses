@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Db } from '@/db/client';
-import { bookings, businesses, callbacks, calls, clients, inboxItems, messages, outbox, type JobSheet } from '@/db/schema';
+import { bookings, businesses, callbacks, calls, clients, inboxItems, messages, outbox, staff, type JobSheet } from '@/db/schema';
 import { createTestDb } from '@/test/db';
 import { findText } from '@/test/find-text';
 import { addBooking, addCall, seedSalon } from '@/test/fixtures';
@@ -122,6 +122,65 @@ describe('deleting a client', () => {
     expect(await traces()).toEqual([]);
   });
 
+  describe('waits until people know a booking still to come is cancelled', () => {
+    const cancel = async () => {
+      await db.update(staff).set({ mobile: '+447700900002', sendJobSheets: true }).where(eq(staff.id, s.sarah.id));
+      const b = await addBooking(db, s, at('2027-02-02T10:00'));
+      await db.update(bookings).set({ status: 'cancelled' }).where(eq(bookings.id, b.id));
+      return b;
+    };
+    const run = async (when: Date) => { await processOutbox(db, when); return sendDue(db, testSenders(), when, 'https://app.test'); };
+
+    it('cancelled by the owner', async () => {
+      const b = await cancel();
+      await db.insert(outbox).values({ businessId: s.biz.id, kind: 'booking.cancelled', payload: { bookingId: b.id } });
+      await expect(erase()).rejects.toThrow("We're still telling people that their booking is cancelled. Try again in a few minutes.");
+      await processOutbox(db, NOW);
+      await expect(erase()).rejects.toThrow('Try again in a few minutes.');
+      expect((await run(NOW)).sent).toBe(3);
+      await erase();
+      expect(await traces()).toEqual([]);
+    });
+
+    it('says when, if a text to staff is waiting for the morning', async () => {
+      const b = await cancel(), night = at('2027-01-20T23:00');
+      await db.insert(outbox).values({ businessId: s.biz.id, kind: 'booking.cancelled', payload: { bookingId: b.id } });
+      await run(night);
+      await expect(eraseClient(db, store, owner, s.biz.id, s.emma.id, 'Emma Clarke', night)).rejects.toThrow('Try again after Thu 21 Jan 07:00.');
+    });
+
+    it('cancelled by phone: staff hear about it in the job sheet', async () => {
+      const b = await cancel();
+      const c = await addCall(db, s.biz.id, s.emma.id, { ...said('Cancel please'), summaryStatus: 'pending', actions: [{ kind: 'cancelled', bookingId: b.id }] });
+      await expect(erase()).rejects.toThrow('Try again in a few minutes.');
+      await db.update(calls).set({ summaryStatus: 'done' }).where(eq(calls.id, c.id));
+      await db.insert(outbox).values({ businessId: s.biz.id, kind: 'call.summarised', payload: { callId: c.id } });
+      await expect(erase()).rejects.toThrow('Try again in a few minutes.');
+      await run(NOW);
+      await erase();
+      expect(await traces()).toEqual([]);
+    });
+  });
+
+  it("a friend's call that only asked about their booking goes too", async () => {
+    const b = await addBooking(db, s, at('2027-01-12T10:00'));
+    const [bob] = await db.insert(clients).values({ businessId: s.biz.id, name: 'Bob', phone: FRIEND }).returning();
+    await addCall(db, s.biz.id, bob.id, { ...said('Emma Clarke has a sore scalp'), fromNumber: FRIEND, toolResults: { t1: { ok: true, data: [{ bookingId: b.id }] } } });
+    await erase();
+    expect(await traces()).toEqual([]);
+  });
+
+  it("does not lose a friend's own request made on the same call", async () => {
+    const b = await addBooking(db, s, at('2027-01-12T10:00'));
+    const [bob] = await db.insert(clients).values({ businessId: s.biz.id, name: 'Bob', phone: FRIEND }).returning();
+    const c = await addCall(db, s.biz.id, bob.id, { ...said('Me and Emma'), fromNumber: FRIEND, actions: [{ kind: 'rescheduled', bookingId: b.id }] });
+    await db.insert(inboxItems).values({ businessId: s.biz.id, callId: c.id, clientId: bob.id, kind: 'callback', body: 'Ring Bob about his own booking', data: {} });
+    await expect(erase()).rejects.toThrow('Bob asked for something on a call that was also about this client. Deal with it in the inbox first.');
+    await db.update(inboxItems).set({ doneAt: NOW });
+    await erase();
+    expect(await traces()).toEqual([]);
+  });
+
   it('needs the name typed, but not exactly', async () => {
     expect(sameName(' emma  o’neill ', "Emma O'Neill")).toBe(true);
     expect(sameName('Emma', "Emma O'Neill")).toBe(false);
@@ -225,6 +284,18 @@ describe('deleting a caller who never became a client', () => {
     expect(await findText(db, '7700900777')).toEqual([]);
     expect(await db.select().from(inboxItems)).toHaveLength(0);
     expect(await files()).toEqual([`${w.id}.mp3`]);
+  });
+
+  it('removes a call where they booked for someone else, but not that person or their booking', async () => {
+    const first = await caller(UNKNOWN);
+    const booked = await addCall(db, s.biz.id, s.emma.id, { ...said('Booking for Emma'), fromNumber: UNKNOWN });
+    await record(booked.id);
+    const b = await addBooking(db, s, at('2027-02-02T10:00'), { callId: booked.id });
+    await go(first.id);
+    expect(await findText(db, '7700900777')).toEqual([]);
+    expect(await findText(db, 'Booking for Emma')).toEqual([]);
+    expect(await files()).toEqual([]);
+    expect((await db.select().from(bookings).where(eq(bookings.id, b.id)))[0]).toMatchObject({ status: 'booked', clientId: s.emma.id });
   });
 
   it('with a withheld number, removes only that call', async () => {

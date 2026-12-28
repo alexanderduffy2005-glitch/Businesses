@@ -199,7 +199,7 @@ test('the founder sets a plan, the owner pays, and both see it', async ({ page }
   expect((await page.goto(`/b/${s.slug}/billing`))?.status()).toBe(404);
 });
 
-test('an owner downloads and then deletes a client', async ({ page }) => {
+test('an owner downloads and then deletes a client', async ({ page, baseURL }) => {
   const s = seed();
   await login(page, 'owner@example.com', 'owner-pass');
   const open = async () => {
@@ -233,7 +233,13 @@ test('an owner downloads and then deletes a client', async ({ page }) => {
   expect(fs.readFileSync(await file.path()).subarray(0, 2).toString()).toBe('PK');
 
   await remove();
-  await expect(page).toHaveURL(new RegExp(`/b/${s.slug}/clients$`));
+  await expect(page.getByText("We're still telling people that their booking is cancelled.", { exact: false })).toBeVisible();
+  await expect(async () => {
+    expect((await fetch(`${baseURL}/api/notify`, { method: 'POST', headers: { authorization: 'Bearer test-notify' } })).status).toBe(200);
+    await open();
+    await remove();
+    await expect(page).toHaveURL(new RegExp(`/b/${s.slug}/clients$`), { timeout: 3000 });
+  }).toPass({ timeout: 30_000 });
   await expect(page.getByRole('link', { name: 'Emma Clarke' })).toBeVisible();
   await expect(page.getByText('Sofia Rossi')).toHaveCount(0);
 

@@ -6,10 +6,10 @@ import { planLine } from '@/core/billing/money';
 import { nextPrices } from '@/core/billing/plans';
 import { endPlanAction, pretendPaymentAction, savePlanAction, sendPaymentLinkAction } from '@/lib/settings-actions';
 
-/** `from` is when the next billing month starts. */
-type Props = { businessId: string; sub: Subscription | null; from: string | null; vat: boolean; testMode: boolean };
+/** `from` is when the next billing month starts. `unpaid` is true when something is still owed, even on a plan that has ended. */
+type Props = { businessId: string; sub: Subscription | null; from: string | null; vat: boolean; testMode: boolean; unpaid: boolean };
 
-export function PlanForm({ businessId, sub, from, vat, testMode }: Props) {
+export function PlanForm({ businessId, sub, from, vat, testMode, unpaid }: Props) {
   const started = !!sub && sub.status !== 'awaiting';
   const shown = sub && (nextPrices(sub) ?? sub);
   const pounds = shown && (shown.monthlyPence / 100).toFixed(shown.monthlyPence % 100 ? 2 : 0);
@@ -34,7 +34,7 @@ export function PlanForm({ businessId, sub, from, vat, testMode }: Props) {
         <ActionButton action={endPlanAction.bind(null, businessId)} className="danger"
           confirm={started ? 'End this plan? It runs to the end of the month already paid for, and any extra minutes are billed.' : 'End this plan? Nothing has been charged.'}>End plan</ActionButton>
       )}
-      {testMode && started && (
+      {testMode && (started || unpaid) && (
         <div className="stack">
           <p className="note">Payments are in test mode: nobody is charged.</p>
           <div className="row">

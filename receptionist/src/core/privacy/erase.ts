@@ -2,9 +2,9 @@
  * Deletes a person: a client, or a caller who never became one. What stays is the date, length and outcome of their
  * calls, so bills still add up, and their past bookings under one shared "Deleted client".
  */
-import { and, eq, exists, gt, inArray, isNull, ne, or, sql } from 'drizzle-orm';
+import { and, desc, eq, exists, gt, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import type { Db } from '@/db/client';
-import { bookings, callbacks, calls, clients, inboxItems, messages, outbox } from '@/db/schema';
+import { bookings, callbacks, calls, clients, inboxItems, messages, outbox, type CallRow, type Client } from '@/db/schema';
 import { can, resolveBusinessId, type SessionUser } from '../access';
 import { DELETED, DELETED_NAME } from '../clients';
 import { ForbiddenError, NotFoundError } from '../errors';
@@ -54,7 +54,7 @@ export async function eraseCalls(db: Db, store: RecordingStore, businessId: stri
 
 type Person = { id: string; phone: string };
 
-/** Calls linked to the client, from their number, or that made or changed one of their bookings from any phone; not those already blank. */
+/** Calls linked to the client, from their number, or that made, changed or asked about one of their bookings from any phone; not those already blank. */
 export const callsOf = (db: Db, businessId: string, c: Person) => {
   const theirs = and(eq(bookings.businessId, businessId), eq(bookings.clientId, c.id));
   return db.select().from(calls).where(and(eq(calls.businessId, businessId), ne(calls.fromNumber, DELETED), or(
@@ -62,6 +62,7 @@ export const callsOf = (db: Db, businessId: string, c: Person) => {
     exists(db.select({ id: bookings.id }).from(bookings).where(and(theirs, or(
       eq(bookings.callId, calls.id),
       sql`exists (select 1 from jsonb_array_elements(${calls.actions}) a where a->>'bookingId' = ${bookings.id}::text)`,
+      sql`position(${bookings.id}::text in ${calls.toolResults}::text) > 0`, // it was read out to them
     )))),
   ))).orderBy(calls.startedAt);
 };
@@ -70,6 +71,39 @@ async function refuseIfRinging(db: Db, businessId: string, phone: string) {
   const [ringing] = await db.select({ id: callbacks.id }).from(callbacks)
     .where(and(eq(callbacks.businessId, businessId), eq(callbacks.phone, phone), eq(callbacks.status, 'dialling'))).limit(1);
   if (ringing) throw new ValidationError(ON_THE_PHONE);
+}
+
+/** Refuses while anyone who expected a booking still to come has yet to hear it is cancelled: the news would be deleted too. */
+async function refuseIfUntold(db: Db, businessId: string, c: Person, theirCalls: CallRow[], now: Date) {
+  const off = (await db.select({ id: bookings.id }).from(bookings).where(and(
+    eq(bookings.businessId, businessId), eq(bookings.clientId, c.id), eq(bookings.status, 'cancelled'), gt(bookings.startsAt, now),
+  ))).map((b) => b.id);
+  if (!off.length) return;
+  // Staff hear about a booking cancelled by phone in that call's job sheet.
+  const by = theirCalls.filter((x) => x.actions.some((a) => a.kind === 'cancelled' && off.includes(a.bookingId)));
+  const callIds = by.map((x) => x.id);
+  const [event] = await db.select({ id: outbox.id }).from(outbox).where(and(eq(outbox.businessId, businessId), isNull(outbox.processedAt), or(
+    and(eq(outbox.kind, 'booking.cancelled'), inArray(sql`${outbox.payload}->>'bookingId'`, off)),
+    callIds.length ? and(eq(outbox.kind, 'call.summarised'), inArray(sql`${outbox.payload}->>'callId'`, callIds)) : undefined,
+  ))).limit(1);
+  const [last] = await db.select({ dueAt: messages.dueAt }).from(messages).where(and(
+    eq(messages.businessId, businessId), inArray(messages.status, ['queued', 'sending']),
+    or(
+      and(inArray(messages.kind, ['client.cancelled', 'staff.cancelled']), inArray(messages.bookingId, off)),
+      callIds.length ? and(eq(messages.kind, 'staff.sheet'), inArray(messages.callId, callIds)) : undefined,
+    ),
+  )).orderBy(desc(messages.dueAt)).limit(1);
+  if (!event && !last && !by.some((x) => x.summaryStatus === 'pending')) return;
+  const when = last && last.dueAt > now ? `after ${formatDateTime(last.dueAt)}` : 'in a few minutes';
+  throw new ValidationError(`We're still telling people that their booking is cancelled. Try again ${when}.`);
+}
+
+/** Someone else may have asked for something of their own on a call that goes with this client. */
+async function refuseIfOthersWait(db: Db, businessId: string, c: Person, callIds: string[]) {
+  if (!callIds.length) return;
+  const [open] = await db.select({ name: clients.name }).from(inboxItems).innerJoin(clients, eq(clients.id, inboxItems.clientId))
+    .where(and(eq(inboxItems.businessId, businessId), inArray(inboxItems.callId, callIds), ne(inboxItems.clientId, c.id), isNull(inboxItems.doneAt))).limit(1);
+  if (open) throw new ValidationError(`${open.name || 'Someone'} asked for something on a call that was also about this client. Deal with it in the inbox first.`);
 }
 
 /** Their calls, unless they still need something from us: then it says what to do first. */
@@ -81,7 +115,10 @@ async function readyToErase(db: Db, businessId: string, c: Person, now: Date): P
   await refuseIfRinging(db, businessId, c.phone);
   const rows = await callsOf(db, businessId, c);
   if (rows.some((r) => r.status === 'in_progress')) throw new ValidationError(ON_THE_PHONE);
-  return rows.map((r) => r.id);
+  await refuseIfUntold(db, businessId, c, rows, now);
+  const ids = rows.map((r) => r.id);
+  await refuseIfOthersWait(db, businessId, c, ids);
+  return ids;
 }
 
 /** The one client who stands in for everyone deleted from this business. */
@@ -89,6 +126,29 @@ async function deletedClient(tx: Db, businessId: string): Promise<string> {
   await tx.insert(clients).values({ businessId, name: DELETED_NAME, phone: DELETED }).onConflictDoNothing();
   const [c] = await tx.select({ id: clients.id }).from(clients).where(and(eq(clients.businessId, businessId), eq(clients.phone, DELETED)));
   return c.id;
+}
+
+/** Removes the client and everything but their calls. Their past bookings go to "Deleted client". */
+export async function removeClient(tx: Db, c: Client, now: Date): Promise<void> {
+  const { businessId } = c;
+  const theirs = (await tx.select({ id: bookings.id }).from(bookings).where(and(eq(bookings.businessId, businessId), eq(bookings.clientId, c.id)))).map((b) => b.id);
+  if (theirs.length) {
+    await tx.update(outbox).set({ processedAt: now }).where(and(
+      eq(outbox.businessId, businessId), isNull(outbox.processedAt), inArray(sql`${outbox.payload}->>'bookingId'`, theirs),
+    ));
+  }
+  const sentTo = [c.phone, ...(c.email?.trim() ? [c.email.trim().toLowerCase()] : [])];
+  await tx.delete(messages).where(and(eq(messages.businessId, businessId), or(
+    theirs.length ? inArray(messages.bookingId, theirs) : undefined,
+    and(eq(messages.audience, 'client'), inArray(sql`lower(${messages.to})`, sentTo)),
+  )));
+  await tx.delete(inboxItems).where(and(eq(inboxItems.businessId, businessId), eq(inboxItems.clientId, c.id)));
+  await tx.delete(callbacks).where(and(eq(callbacks.businessId, businessId), or(eq(callbacks.clientId, c.id), eq(callbacks.phone, c.phone))));
+  if (theirs.length) {
+    await tx.update(bookings).set({ clientId: await deletedClient(tx, businessId), clientNotes: null, callerAnswers: {}, ownerNotes: null })
+      .where(inArray(bookings.id, theirs));
+  }
+  await tx.delete(clients).where(eq(clients.id, c.id));
 }
 
 /** Deletes a client. Their name must be typed first: it cannot be undone. Safe to run again if it stops part way. */
@@ -108,24 +168,7 @@ export async function eraseClient(db: Db, store: RecordingStore, actor: SessionU
     const [c] = await tx.select().from(clients).where(who).for('update');
     if (!c) return;
     if ((await readyToErase(tx, businessId, c, now)).length) throw new ValidationError('They have just rung. Try again.');
-    const theirs = (await tx.select({ id: bookings.id }).from(bookings).where(and(eq(bookings.businessId, businessId), eq(bookings.clientId, c.id)))).map((b) => b.id);
-    if (theirs.length) {
-      await tx.update(outbox).set({ processedAt: now }).where(and(
-        eq(outbox.businessId, businessId), isNull(outbox.processedAt), inArray(sql`${outbox.payload}->>'bookingId'`, theirs),
-      ));
-    }
-    const sentTo = [c.phone, ...(c.email?.trim() ? [c.email.trim().toLowerCase()] : [])];
-    await tx.delete(messages).where(and(eq(messages.businessId, businessId), or(
-      theirs.length ? inArray(messages.bookingId, theirs) : undefined,
-      and(eq(messages.audience, 'client'), inArray(sql`lower(${messages.to})`, sentTo)),
-    )));
-    await tx.delete(inboxItems).where(and(eq(inboxItems.businessId, businessId), eq(inboxItems.clientId, c.id)));
-    await tx.delete(callbacks).where(and(eq(callbacks.businessId, businessId), or(eq(callbacks.clientId, c.id), eq(callbacks.phone, c.phone))));
-    if (theirs.length) {
-      await tx.update(bookings).set({ clientId: await deletedClient(tx, businessId), clientNotes: null, callerAnswers: {}, ownerNotes: null })
-        .where(inArray(bookings.id, theirs));
-    }
-    await tx.delete(clients).where(eq(clients.id, c.id));
+    await removeClient(tx, c, now);
   });
   await logAccess(db, actor, businessId, 'client.deleted', clientId, now);
 }
@@ -142,7 +185,7 @@ export async function eraseCaller(db: Db, store: RecordingStore, actor: SessionU
   if (!sameName(typed, 'delete')) throw new ValidationError('Type delete to confirm');
   if (!withheld) await refuseIfRinging(db, businessId, call.fromNumber);
   const theirs = await db.select({ id: calls.id, status: calls.status }).from(calls).where(and(
-    eq(calls.businessId, businessId), isNull(calls.clientId), withheld ? eq(calls.id, callId) : eq(calls.fromNumber, call.fromNumber),
+    eq(calls.businessId, businessId), withheld ? eq(calls.id, callId) : eq(calls.fromNumber, call.fromNumber), // even one where they booked for someone else
   ));
   if (theirs.some((c) => c.status === 'in_progress')) throw new ValidationError(ON_THE_PHONE);
   await eraseCalls(db, store, businessId, theirs.map((c) => c.id), now);

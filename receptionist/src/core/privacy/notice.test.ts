@@ -16,6 +16,9 @@ describe('the privacy page', () => {
   it('says how long recordings are kept, from the setting', () => {
     expect(all(biz({ recordingDays: 45 }))).toContain('Recordings are deleted after 45 days');
   });
+  it('says what happens to people who never book', () => {
+    expect(all(biz())).toContain('If you call but never book, the notes of your call, your name and your number are deleted after 12 months.');
+  });
   it('says calls are answered by an AI assistant and recorded', () => {
     expect(all(biz())).toContain('answered by an AI assistant');
     expect(all(biz())).toMatch(/recorded/);

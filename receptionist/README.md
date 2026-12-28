@@ -135,11 +135,11 @@ To try a later bill, use **Pretend: the next bill is paid** or **fails** on the 
 - Extra minutes go on the next month's bill. A price change starts with the next billing month. A plan you end runs to the end of the month already paid for.
 - The owner is emailed at 80% and 100% of their minutes, and when a payment fails (then again after 7 and 14 days).
 - A failed payment never stops calls by itself. You can **Pause phone line** on the business's page.
-- Put your company name, and VAT number if you have one, in **Your company**.
+- Put your company name in **Your company**, and tick the box there if you are VAT registered.
 
 ## Looking after people's data
 
-- **Download or delete one client:** on the client's page (owners and you). A client with a booking still to come has to have it cancelled first. Past bookings stay in the diary as "Deleted client". Callers who aren't clients are deleted from the call's page.
+- **Download or delete one client:** on the client's page (owners and you). A client with a booking still to come has to have it cancelled first, and the app waits until the messages about that have gone. Past bookings stay in the diary as "Deleted client". Callers who aren't clients are deleted from the call's page.
 - **Close a business:** at the bottom of its page. The line and all messages stop and the plan ends. Its data can be downloaded for 30 days and is then deleted, except invoices.
 - **Who has opened call details:** in Settings. It lists who opened calls and clients, played recordings, and downloaded or deleted data. Your own visits are listed too.
 - **Privacy page:** every business has a public one at `/privacy/<business>`, built from its settings, to link to from its website.
@@ -150,7 +150,7 @@ The clean-up is part of the once-a-minute run. It works once a day, on the first
 | What | Deleted after |
 |---|---|
 | Recordings | 90 days, or what the business chose (30 to 365) |
-| Calls from people who never became clients | 12 months |
+| Calls and details of people who never booked | 12 months |
 | Wording of texts and emails | 90 days |
 | The record of who opened what | 12 months |
 | Everything for a closed business, except invoices | 30 days |

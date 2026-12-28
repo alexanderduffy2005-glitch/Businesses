@@ -9,19 +9,19 @@ export default async function BillingPage({ params }: { params: Promise<{ busine
   const { db, business, user } = await requireBusiness(businessSlug);
   if (!can(user, 'viewBilling')) notFound();
   const v = await billingView(db, user, business.id, new Date());
-  const waiting = v.status === 'Waiting for card';
+  const { waiting } = v;
   return (
     <div className="stack" style={{ maxWidth: 800 }}>
       <h1>Billing</h1>
       <section className="card stack" aria-label="Your plan">
         <h2>Your plan</h2>
-        <p style={{ margin: 0 }}>{v.plan ?? 'You have no plan, so there is nothing to pay.'}</p>
+        <p style={{ margin: 0 }}>{v.plan ?? (v.unpaid ? 'Your plan has ended, but there is a bill still to pay.' : 'You have no plan, so there is nothing to pay.')}</p>
         {waiting && v.trialDays > 0 && <p className="muted" style={{ margin: 0 }}>Starts with a free trial of {v.trialDays} days.</p>}
         {v.status === 'Trial' && <p className="muted" style={{ margin: 0 }}>You&apos;re on a free trial until {v.resetsOn ?? v.endsOn}. Nothing is charged for calls during it.</p>}
         {v.next && <p style={{ margin: 0 }}>{v.next}</p>}
         {v.endsOn && <p style={{ margin: 0 }}>Your plan ends on {v.endsOn}.</p>}
         {v.status === 'Payment failed' && <p className="error" style={{ margin: 0 }}>Your last payment didn&apos;t go through. Please check your card.</p>}
-        {v.plan && <form action={openPaymentPage.bind(null, business.slug)}><button className="primary" type="submit">{waiting ? 'Set up payment' : 'Manage card'}</button></form>}
+        {(v.plan || v.unpaid) && <form action={openPaymentPage.bind(null, business.slug)}><button className="primary" type="submit">{waiting ? 'Set up payment' : 'Manage card'}</button></form>}
       </section>
       <section className="card stack" aria-label="Minutes">
         <h2>Minutes, {v.month}</h2>

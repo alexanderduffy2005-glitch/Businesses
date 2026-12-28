@@ -26,8 +26,8 @@ export function privacyNotice(b: Business, companyName: string): NoticeSection[]
     ] },
     { heading: 'How long we keep it', paragraphs: [
       `Recordings are deleted after ${b.recordingDays} days.`,
-      'If you become a client, we keep your details, bookings and the written notes of your calls until you ask us to delete them or we no longer need them.',
-      'If you call but never become a client, the notes of your call and your number are deleted after 12 months.',
+      'If you book with us, we keep your details, bookings and the written notes of your calls until you ask us to delete them or we no longer need them.',
+      'If you call but never book, the notes of your call, your name and your number are deleted after 12 months.',
       'The wording of texts and emails we send you is deleted after 90 days.',
     ] },
     { heading: 'Your rights', paragraphs: [

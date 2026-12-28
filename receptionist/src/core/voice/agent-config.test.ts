@@ -49,6 +49,8 @@ describe('agent instructions', () => {
     expect(buildAssistant(await getSettings(db, s.biz.id), now, opts).firstMessage).toBe('Hello, Salon here. Just so you know, calls are recorded.');
     await db.update(businesses).set({ greeting: 'Hello, this call is recorded for training.' }).where(eq(businesses.id, s.biz.id));
     expect(buildAssistant(await getSettings(db, s.biz.id), now, opts).firstMessage).toBe('Hello, this call is recorded for training.');
+    await db.update(businesses).set({ greeting: 'Thanks for calling Vinyl Records.' }).where(eq(businesses.id, s.biz.id));
+    expect(buildAssistant(await getSettings(db, s.biz.id), now, opts).firstMessage).toBe('Thanks for calling Vinyl Records. Just so you know, calls are recorded.');
   });
 
   it('offer a closed list of tools', () => {
