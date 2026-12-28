@@ -10,10 +10,15 @@ export const roleEnum = pgEnum('role', ['founder', 'owner', 'staff']);
 export const bookingStatusEnum = pgEnum('booking_status', ['booked', 'cancelled']);
 export const bookingSourceEnum = pgEnum('booking_source', ['ai', 'owner']);
 export const callOutcomeEnum = pgEnum('call_outcome', [
-  'booked', 'rescheduled', 'cancelled', 'faq', 'message', 'lead', 'callback_requested', 'abandoned',
+  'booked', 'rescheduled', 'cancelled', 'faq', 'message', 'lead', 'callback_requested', 'abandoned', 'no_answer',
 ]);
 export const inboxKindEnum = pgEnum('inbox_kind', ['message', 'lead', 'callback']);
 export const callStatusEnum = pgEnum('call_status', ['in_progress', 'ended']);
+export const callDirectionEnum = pgEnum('call_direction', ['inbound', 'outbound']);
+export const audienceEnum = pgEnum('message_audience', ['owner', 'staff', 'client']);
+export const channelEnum = pgEnum('message_channel', ['sms', 'email']);
+export const messageStatusEnum = pgEnum('message_status', ['queued', 'sending', 'sent', 'failed', 'skipped', 'unsure']);
+export const callbackStatusEnum = pgEnum('callback_status', ['queued', 'dialling', 'done', 'cancelled', 'failed']);
 export const summaryStatusEnum = pgEnum('summary_status', ['none', 'pending', 'done', 'failed']);
 
 export type Faq = { question: string; answer: string };
@@ -30,6 +35,8 @@ export type CallAction =
 export type JobSheet = {
   headline: string; wants: string; todo: string[]; where: string | null; when: string | null;
   details: { label: string; value: string }[]; promised: string[]; urgency: 'normal' | 'soon' | 'urgent';
+  /** Did the caller get what they rang for? Absent on older sheets. */
+  resolved?: boolean;
 };
 
 export const businesses = pgTable('businesses', {
@@ -48,6 +55,13 @@ export const businesses = pgTable('businesses', {
   callerQuestions: jsonb('caller_questions').$type<CallerQuestion[]>().notNull().default([]),
   notificationPrefs: jsonb('notification_prefs').$type<NotificationPrefs>().notNull()
     .default({ sms: true, email: true, weeklyReport: true }),
+  /** Where the owner's messages go; nothing is sent until one is entered. */
+  notifyMobile: text('notify_mobile'),
+  notifyEmail: text('notify_email'),
+  /** Ring back callers who hang up before getting help. */
+  callBackHangUps: boolean('call_back_hang_ups').notNull().default(true),
+  /** Keep services, answers and job sheets out of every message (health businesses). */
+  privateMessages: boolean('private_messages').notNull().default(false),
   createdAt: createdAt(),
 });
 
@@ -69,6 +83,9 @@ export const staff = pgTable('staff', {
   name: text('name').notNull(),
   active: boolean('active').notNull().default(true),
   sortOrder: integer('sort_order').notNull().default(0),
+  mobile: text('mobile'),
+  email: text('email'),
+  sendJobSheets: boolean('send_job_sheets').notNull().default(false),
   createdAt: createdAt(),
 });
 
@@ -131,6 +148,8 @@ export const calls = pgTable('calls', {
   businessId: businessId(),
   clientId: uuid('client_id').references(() => clients.id, { onDelete: 'set null' }),
   providerCallId: text('provider_call_id').unique(),
+  direction: callDirectionEnum('direction').notNull().default('inbound'),
+  /** The other person's number, whoever rang whom. */
   fromNumber: text('from_number').notNull(),
   toNumber: text('to_number'),
   status: callStatusEnum('status').notNull().default('ended'),
@@ -165,6 +184,8 @@ export const bookings = pgTable('bookings', {
   endsAt: tz('ends_at').notNull(),
   status: bookingStatusEnum('status').notNull().default('booked'),
   source: bookingSourceEnum('source').notNull(),
+  /** When the current time was set: a booking made or moved after its reminder was due gets no reminder. */
+  timeSetAt: tz('time_set_at').notNull().defaultNow(),
   callId: uuid('call_id').references(() => calls.id, { onDelete: 'set null' }),
   clientNotes: text('client_notes'),
   callerAnswers: jsonb('caller_answers').$type<Record<string, string>>().notNull().default({}),
@@ -194,6 +215,54 @@ export const outbox = pgTable('outbox', {
   createdAt: createdAt(),
 });
 
+/** One text or email: who it is for, when it is due, and what happened to it. */
+export const messages = pgTable('messages', {
+  id: id(),
+  businessId: businessId(),
+  /** Names the message uniquely, so queueing it twice does nothing. */
+  key: text('key').notNull().unique(),
+  /** Messages about the same event share this, e.g. a confirmation's text and email. */
+  groupKey: text('group_key').notNull(),
+  audience: audienceEnum('audience').notNull(),
+  channel: channelEnum('channel').notNull(),
+  kind: text('kind').notNull(),
+  bookingId: uuid('booking_id').references(() => bookings.id, { onDelete: 'set null' }),
+  callId: uuid('call_id').references(() => calls.id, { onDelete: 'set null' }),
+  staffId: uuid('staff_id').references(() => staff.id, { onDelete: 'set null' }),
+  data: jsonb('data').$type<Record<string, unknown>>().notNull().default({}),
+  dueAt: tz('due_at').notNull(),
+  status: messageStatusEnum('status').notNull().default('queued'),
+  attempts: integer('attempts').notNull().default(0),
+  claimedAt: tz('claimed_at'),
+  sentAt: tz('sent_at'),
+  error: text('error'),
+  to: text('to'),
+  subject: text('subject'),
+  text: text('text'),
+  html: text('html'),
+  provider: text('provider'),
+  providerId: text('provider_id'),
+  createdAt: createdAt(),
+}, (t) => [index('messages_status_due').on(t.status, t.dueAt), index('messages_booking').on(t.bookingId)]);
+
+/** One call back to someone who hung up before getting help. */
+export const callbacks = pgTable('callbacks', {
+  id: id(),
+  businessId: businessId(),
+  callId: uuid('call_id').notNull().unique().references(() => calls.id, { onDelete: 'cascade' }),
+  clientId: uuid('client_id').references(() => clients.id, { onDelete: 'set null' }),
+  phone: text('phone').notNull(),
+  dueAt: tz('due_at').notNull(),
+  status: callbackStatusEnum('status').notNull().default('queued'),
+  reason: text('reason'),
+  startedAt: tz('started_at'),
+  resultCallId: uuid('result_call_id').references(() => calls.id, { onDelete: 'set null' }),
+  provider: text('provider'),
+  createdAt: createdAt(),
+}, (t) => [index('callbacks_status_due').on(t.status, t.dueAt)]);
+
+export type Message = typeof messages.$inferSelect;
+export type Callback = typeof callbacks.$inferSelect;
 export type Business = typeof businesses.$inferSelect;
 export type User = typeof users.$inferSelect;
 export type Staff = typeof staff.$inferSelect;

@@ -1,4 +1,5 @@
 'use client';
+import { displayPhone } from '@/core/phone';
 import { useState, useTransition } from 'react';
 import Link from 'next/link';
 import type { JobSheet as Sheet, TranscriptLine } from '@/db/schema';
@@ -30,7 +31,6 @@ type Props = {
   reschedule?: React.ReactNode;
 };
 
-const ukPhone = (e164: string) => (e164.startsWith('+44') ? `0${e164.slice(3, 7)} ${e164.slice(7)}` : e164);
 const minutes = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
 export function BookingPanel({ booking: b, cancel, saveNotes, closeHref, reschedule }: Props) {
@@ -50,7 +50,7 @@ export function BookingPanel({ booking: b, cancel, saveNotes, closeHref, resched
       </div>
       <p style={{ margin: 0 }}>{b.serviceName} · {formatDay(b.startsAt)} {formatTime(b.startsAt)}–{formatTime(b.endsAt)} · with {b.staffName}</p>
       <p className="muted" style={{ margin: 0 }}>
-        <a href={`tel:${b.phone}`}>{ukPhone(b.phone)}</a>
+        <a href={`tel:${b.phone}`}>{displayPhone(b.phone)}</a>
         {b.email && <> · <a href={`mailto:${b.email}`}>{b.email}</a></>}
         {b.address && <><br />{b.address}</>}
       </p>

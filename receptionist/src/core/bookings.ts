@@ -34,6 +34,11 @@ function assertBookable(input: AvailabilityInput, staffId: string, startsAt: Dat
   throw new RuleError('outside_hours');
 }
 
+/** What the outbox keeps about a change. callId is null when it was made by hand. */
+const eventPayload = (b: Booking, actor: Actor, callId?: string | null) => ({
+  bookingId: b.id, callId: callId ?? null, actor, startsAt: b.startsAt.toISOString(), staffId: b.staffId,
+});
+
 type CreateInput = {
   clientId: string; serviceId: string; staffId: string; startsAt: Date; source: 'ai' | 'owner'; actor: Actor;
   callId?: string | null; clientNotes?: string | null; callerAnswers?: Record<string, string>; now?: Date;
@@ -49,9 +54,9 @@ export async function createBooking(db: Db, businessId: string, b: CreateInput):
     const [row] = await tx.insert(bookings).values({
       businessId, clientId: b.clientId, serviceId: b.serviceId, staffId: b.staffId,
       startsAt: b.startsAt, endsAt: new Date(b.startsAt.getTime() + input.service.durationMinutes * MIN),
-      source: b.source, callId: b.callId ?? null, clientNotes: b.clientNotes ?? null, callerAnswers: b.callerAnswers ?? {},
+      source: b.source, callId: b.callId ?? null, clientNotes: b.clientNotes ?? null, callerAnswers: b.callerAnswers ?? {}, timeSetAt: now,
     }).returning();
-    await tx.insert(outbox).values({ businessId, kind: 'booking.created', payload: { bookingId: row.id } });
+    await tx.insert(outbox).values({ businessId, kind: 'booking.created', payload: eventPayload(row, b.actor, b.callId), createdAt: now });
     return row;
   });
 }
@@ -64,7 +69,7 @@ async function lockBooking(tx: Db, businessId: string, bookingId: string): Promi
 }
 
 export async function rescheduleBooking(
-  db: Db, businessId: string, bookingId: string, r: { startsAt: Date; staffId?: string; actor: Actor; now?: Date },
+  db: Db, businessId: string, bookingId: string, r: { startsAt: Date; staffId?: string; actor: Actor; callId?: string | null; now?: Date },
 ): Promise<Booking> {
   const now = r.now ?? new Date();
   return db.transaction(async (tx) => {
@@ -75,14 +80,17 @@ export async function rescheduleBooking(
     const input = await loadAvailabilityInput(tx as unknown as Db, businessId, current.serviceId, now, { excludeBookingId: bookingId });
     assertBookable(input, staffId, r.startsAt, r.actor);
     const [row] = await tx.update(bookings).set({
-      staffId, startsAt: r.startsAt, endsAt: new Date(r.startsAt.getTime() + input.service.durationMinutes * MIN),
+      staffId, startsAt: r.startsAt, endsAt: new Date(r.startsAt.getTime() + input.service.durationMinutes * MIN), timeSetAt: now,
     }).where(eq(bookings.id, bookingId)).returning();
-    await tx.insert(outbox).values({ businessId, kind: 'booking.rescheduled', payload: { bookingId, previousStartsAt: current.startsAt.toISOString() } });
+    await tx.insert(outbox).values({
+      businessId, kind: 'booking.rescheduled', createdAt: now,
+      payload: { ...eventPayload(row, r.actor, r.callId), previousStartsAt: current.startsAt.toISOString(), previousStaffId: current.staffId },
+    });
     return row;
   });
 }
 
-export async function cancelBooking(db: Db, businessId: string, bookingId: string, c: { actor: Actor; now?: Date }): Promise<Booking> {
+export async function cancelBooking(db: Db, businessId: string, bookingId: string, c: { actor: Actor; callId?: string | null; now?: Date }): Promise<Booking> {
   const now = c.now ?? new Date();
   return db.transaction(async (tx) => {
     const current = await lockBooking(tx as unknown as Db, businessId, bookingId);
@@ -92,7 +100,7 @@ export async function cancelBooking(db: Db, businessId: string, bookingId: strin
       if (current.startsAt.getTime() - now.getTime() < cancelNoticeMinutes * MIN) throw new RuleError('cancel_notice');
     }
     const [row] = await tx.update(bookings).set({ status: 'cancelled', cancelledAt: now }).where(eq(bookings.id, bookingId)).returning();
-    await tx.insert(outbox).values({ businessId, kind: 'booking.cancelled', payload: { bookingId } });
+    await tx.insert(outbox).values({ businessId, kind: 'booking.cancelled', payload: eventPayload(row, c.actor, c.callId), createdAt: now });
     return row;
   });
 }

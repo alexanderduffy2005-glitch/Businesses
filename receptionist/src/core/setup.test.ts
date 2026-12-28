@@ -122,4 +122,35 @@ describe('setup', () => {
       await expect(updateBusiness(db, ownerOf(s.biz.id), s.biz.id, { callerQuestions: [] })).rejects.toBeInstanceOf(ForbiddenError);
     });
   });
+
+  describe('where notifications go', () => {
+    it('an owner sets their mobile, email and call-back switch, but not privacy', async () => {
+      const db = await createTestDb();
+      const s = await seedSalon(db);
+      const owner = ownerOf(s.biz.id);
+      const b = await updateBusiness(db, owner, s.biz.id, { notifyMobile: '07700 900123', notifyEmail: ' Jo@Example.com ', callBackHangUps: false });
+      expect(b).toMatchObject({ notifyMobile: '+447700900123', notifyEmail: 'jo@example.com', callBackHangUps: false });
+      await expect(updateBusiness(db, owner, s.biz.id, { notifyMobile: '01632 960001' }))
+        .rejects.toThrow(new ValidationError('Enter a UK mobile number, starting 07'));
+      await expect(updateBusiness(db, owner, s.biz.id, { notifyEmail: 'jo at example' })).rejects.toThrow(new ValidationError('Enter a valid email'));
+      await expect(updateBusiness(db, owner, s.biz.id, { privateMessages: true })).rejects.toBeInstanceOf(ForbiddenError);
+      expect((await updateBusiness(db, founder, s.biz.id, { privateMessages: true })).privateMessages).toBe(true);
+      expect((await updateBusiness(db, owner, s.biz.id, { notifyMobile: null })).notifyMobile).toBeNull();
+    });
+
+    it('a staff member needs a mobile or email before they can get job sheets', async () => {
+      const db = await createTestDb();
+      const s = await seedSalon(db);
+      const base = { id: s.sarah.id, name: 'Sarah', serviceIds: [s.cut.id], hours: [] };
+      const say = new ValidationError('Add a mobile or email so job sheets can be sent');
+      await expect(upsertStaff(db, founder, s.biz.id, { ...base, sendJobSheets: true })).rejects.toThrow(say);
+      const row = await upsertStaff(db, founder, s.biz.id, { ...base, mobile: '07700 900222', email: null, sendJobSheets: true });
+      expect(row).toMatchObject({ mobile: '+447700900222', email: null, sendJobSheets: true });
+      expect(await upsertStaff(db, founder, s.biz.id, { ...base, name: 'Sarah B' }))
+        .toMatchObject({ name: 'Sarah B', mobile: '+447700900222', sendJobSheets: true });
+      await expect(upsertStaff(db, founder, s.biz.id, { ...base, mobile: null })).rejects.toThrow(say);
+      await expect(upsertStaff(db, founder, s.biz.id, { ...base, id: undefined, name: 'New', sendJobSheets: true })).rejects.toThrow(say);
+      await expect(upsertStaff(db, founder, s.biz.id, { ...base, mobile: '123' })).rejects.toThrow(/UK mobile/);
+    });
+  });
 });

@@ -7,7 +7,7 @@ import {
 } from '@/db/schema';
 import { can, resolveBusinessId, type SessionUser, type Role } from './access';
 import { ForbiddenError, NotFoundError } from './errors';
-import { normaliseUkPhone } from './phone';
+import { isUkMobile, normaliseUkPhone } from './phone';
 
 export class ValidationError extends Error {
   constructor(message: string) { super(message); this.name = 'ValidationError'; }
@@ -17,6 +17,17 @@ const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use a time like 09:
 const weekday = z.number().int().min(0).max(6);
 const range = <T extends z.ZodRawShape>(shape: T, a: string, b: string) =>
   z.object(shape).refine((r) => (r as Record<string, string>)[a] < (r as Record<string, string>)[b], 'Each time must close after it opens');
+
+/** A UK mobile in +44 form; blank means none. */
+const mobile = z.string().trim().nullable().transform((v, ctx) => {
+  if (!v) return null;
+  const n = normaliseUkPhone(v);
+  if (n && isUkMobile(n)) return n;
+  ctx.addIssue({ code: 'custom', message: 'Enter a UK mobile number, starting 07' });
+  return z.NEVER;
+});
+const email = z.string().trim().toLowerCase().max(200).nullable().transform((v) => v || null)
+  .pipe(z.string().email('Enter a valid email').nullable());
 
 function parse<T>(schema: z.ZodType<T>, value: unknown): T {
   const r = schema.safeParse(value);
@@ -68,9 +79,13 @@ const businessPatch = z.object({
     serviceIds: z.array(z.string().uuid()).nullable(),
   })).max(20),
   notificationPrefs: z.object({ sms: z.boolean(), email: z.boolean(), weeklyReport: z.boolean() }),
+  notifyMobile: mobile,
+  notifyEmail: email,
+  callBackHangUps: z.boolean(),
+  privateMessages: z.boolean(),
 }).partial();
 export type BusinessPatch = z.infer<typeof businessPatch>;
-const OWNER_FIELDS = new Set(['notificationPrefs']);
+const OWNER_FIELDS = new Set(['notificationPrefs', 'notifyMobile', 'notifyEmail', 'callBackHangUps']);
 
 export async function updateBusiness(db: Db, actor: SessionUser, businessId: string, input: BusinessPatch): Promise<Business> {
   guard(actor, businessId);
@@ -131,6 +146,9 @@ const staffInput = z.object({
   sortOrder: z.number().int().optional(),
   serviceIds: z.array(z.string().uuid()),
   hours: z.array(hoursRow),
+  mobile: mobile.optional(),
+  email: email.optional(),
+  sendJobSheets: z.boolean().optional(),
 });
 export type StaffInput = z.infer<typeof staffInput>;
 
@@ -142,14 +160,17 @@ export async function upsertStaff(db: Db, actor: SessionUser, businessId: string
       ? await tx.select({ id: services.id }).from(services).where(eq(services.businessId, businessId))
       : [];
     const serviceIds = s.serviceIds.filter((id) => own.some((o) => o.id === id));
+    // Contact details left out of the form stay as they were.
+    const contact = { mobile: s.mobile, email: s.email, sendJobSheets: s.sendJobSheets };
     let row;
     if (s.id) {
-      [row] = await tx.update(staff).set({ name: s.name, active: s.active ?? true, sortOrder: s.sortOrder ?? 0 })
+      [row] = await tx.update(staff).set({ name: s.name, active: s.active ?? true, sortOrder: s.sortOrder ?? 0, ...contact })
         .where(and(eq(staff.id, s.id), eq(staff.businessId, businessId))).returning();
       if (!row) throw new NotFoundError();
     } else {
-      [row] = await tx.insert(staff).values({ businessId, name: s.name, active: s.active ?? true, sortOrder: s.sortOrder ?? 0 }).returning();
+      [row] = await tx.insert(staff).values({ businessId, name: s.name, active: s.active ?? true, sortOrder: s.sortOrder ?? 0, ...contact }).returning();
     }
+    if (row.sendJobSheets && !row.mobile && !row.email) throw new ValidationError('Add a mobile or email so job sheets can be sent');
     await tx.delete(staffServices).where(eq(staffServices.staffId, row.id));
     if (serviceIds.length) await tx.insert(staffServices).values(serviceIds.map((serviceId) => ({ staffId: row.id, serviceId })));
     await tx.delete(staffHours).where(eq(staffHours.staffId, row.id));

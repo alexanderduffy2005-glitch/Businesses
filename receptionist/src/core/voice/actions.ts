@@ -144,14 +144,14 @@ const HANDLERS: Handlers = {
 
   async move_booking(ctx, a) {
     await assertOwnBooking(ctx, a.bookingId, a.name);
-    const b = await rescheduleBooking(ctx.db, ctx.active.businessId, a.bookingId, { startsAt: a.startsAt, staffId: a.staffId, actor: 'ai', now: ctx.now });
+    const b = await rescheduleBooking(ctx.db, ctx.active.businessId, a.bookingId, { startsAt: a.startsAt, staffId: a.staffId, actor: 'ai', callId: ctx.active.call.id, now: ctx.now });
     await recordAction(ctx.db, ctx.active.call.id, { kind: 'rescheduled', bookingId: b.id });
     return { ok: true, say: `Moved to ${spokenTime(b.startsAt)}.` };
   },
 
   async cancel_booking(ctx, a) {
     await assertOwnBooking(ctx, a.bookingId, a.name);
-    const b = await cancelBooking(ctx.db, ctx.active.businessId, a.bookingId, { actor: 'ai', now: ctx.now });
+    const b = await cancelBooking(ctx.db, ctx.active.businessId, a.bookingId, { actor: 'ai', callId: ctx.active.call.id, now: ctx.now });
     await recordAction(ctx.db, ctx.active.call.id, { kind: 'cancelled', bookingId: b.id });
     return { ok: true, say: 'The booking is cancelled.' };
   },

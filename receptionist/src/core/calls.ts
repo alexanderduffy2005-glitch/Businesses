@@ -6,7 +6,7 @@ import { NotFoundError } from './errors';
 export type CallOutcome = NonNullable<CallRow['outcome']>;
 export const OUTCOME_LABELS: Record<CallOutcome, string> = {
   booked: 'Booked', rescheduled: 'Rescheduled', cancelled: 'Cancelled', faq: 'Question answered', message: 'Message',
-  lead: 'Lead', callback_requested: 'Callback requested', abandoned: 'Hung up',
+  lead: 'Lead', callback_requested: 'Callback requested', abandoned: 'Hung up', no_answer: 'No answer',
 };
 /** The label for a call's outcome; a call still in progress has none yet. */
 export const outcomeLabel = (o: CallOutcome | null) => (o ? OUTCOME_LABELS[o] : 'In progress');
