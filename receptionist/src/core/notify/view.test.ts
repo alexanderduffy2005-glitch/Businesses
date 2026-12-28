@@ -70,7 +70,7 @@ describe('what the cancel box promises', () => {
   });
 });
 
-describe('test outbox', () => {
+describe('the messages page', () => {
   it('lists messages and call-backs, newest first, for one business or all', async () => {
     await add({ text: 'first' }); await add({ text: 'second' });
     const other = await seedSalon(db, 'other');

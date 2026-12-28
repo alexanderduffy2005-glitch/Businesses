@@ -2,10 +2,12 @@
 
 The web app behind the AI receptionist: a booking engine, an admin area for setting up each business, and an owner dashboard built around a calendar.
 
-This includes **plan 4**, billing and data protection (see `../docs/superpowers/`). Going live comes in a later plan. Until then:
-- calls are tested with simulated calls (below), not a real phone line;
-- texts, emails and call-backs go to the founder's **Test outbox**. Nothing is sent to a real person;
-- payments are pretend. Nobody is charged.
+On your own computer nothing is real unless you ask for it:
+- calls are simulated (below), not on a real phone line;
+- texts, emails and call-backs are written and kept under **Messages**, and nothing is sent;
+- payments are pretend, and nobody is charged. This is so online too, for now.
+
+**To put it online,** follow the guides in [`../docs/go-live/`](../docs/go-live/), in order.
 
 ## Run it on your computer
 
@@ -25,7 +27,7 @@ Edit `.env.local`:
 - `PUBLIC_BASE_URL`: `http://localhost:3000` on your computer. Links in messages use it, so nothing is sent if it is missing.
 - `ANTHROPIC_API_KEY` (optional): writes a full job sheet after each call. Without it, a plain job sheet is built from what was booked or noted.
 - `NOTIFY_SECRET`: any long random string. Whatever runs `/api/notify` sends it with every request.
-- `MESSAGING_MODE`: `test`. It is the only mode that exists so far; anything else refuses to run.
+- `MESSAGING_MODE`: `test`, so nothing is sent. `live` sends real texts, emails and calls, and needs more settings: see `.env.example`.
 - `PAYMENTS_MODE`: `test`. The only mode that exists so far, with pretend payments.
 - `PAYMENTS_WEBHOOK_SECRET`: any long random string. News from the payments service is refused without it.
 - `VAPI_MODEL`, `RECORDINGS_DIR` (optional): see `.env.example`.
@@ -93,7 +95,7 @@ The same scenarios run in the tests: `src/voice/scenarios.test.ts` checks what e
 
 ## Texts, emails and call-backs
 
-One run, once a minute, finishes off calls and then sends whatever is due. To try it: start the app, play a call, run the sender, then sign in as the founder and open **Test outbox**.
+One run, once a minute, finishes off calls and then sends whatever is due. To try it: start the app, play a call, run the sender, then sign in as the founder and open **Messages**.
 
 ```bash
 VAPI_WEBHOOK_SECRET=<same as .env.local> npm run sim-call new-booking
@@ -157,15 +159,22 @@ The clean-up is part of the once-a-minute run. It works once a day, on the first
 
 Drafts of the paperwork are in `../docs/legal/`: an agreement for each business, a risk assessment for clinics, and a checklist for you. **Have a solicitor check them before you use them.**
 
-## Going live (later plan)
+## Practice and live
 
-- Something must call `POST /api/notify` every minute with the header `Authorization: Bearer <NOTIFY_SECRET>`. It answers 500 if any part failed.
-- Real senders for texts, emails and calls have to be added; `MESSAGING_MODE` turns them on.
-- A real payments service has to be added; `PAYMENTS_MODE` turns it on. It sends its news to `/api/payments`.
-- The phone, text and email services keep their own copies. Deleting those has to be added.
-- Vapi must be able to reach `PUBLIC_BASE_URL` from the internet, at `/api/voice/vapi`.
-- On the phone number in Vapi, set the server URL to that address and add the header `x-vapi-secret` with the value of `VAPI_WEBHOOK_SECRET`. Requests without it are refused.
-- Set each business's phone number on its setup page (Phone card). Calls to a number no business uses are not answered.
+- A new business starts in **Practice**. Only people on the **Approved list** can ring it, and only they get its messages. Anyone else hears a short message, and nothing about their call is kept.
+- **Go live**, on the business's page, shows what is still to do, then lets anyone ring. You can go **Back to practice** at any time.
+- A live business never rings back people who hung up until you put a date under **Your company** for when a solicitor agreed to it. Until then the owner is asked to ring them.
+- **System** shows whether the every-minute job is running, what is failing, and which parts are real. You are emailed about problems.
+
+## Online
+
+- `vercel.json` runs `/api/notify` every minute, with `Authorization: Bearer <CRON_SECRET>`. It answers 500 if any part failed.
+- A release runs `scripts/release.ts`: it checks the settings, updates the database, then builds. If any of that fails, the old version stays up.
+- `/api/health` says only whether all is well, for an uptime checker.
+- Vapi calls `/api/voice/vapi` with the header `x-vapi-secret`, set to `VAPI_WEBHOOK_SECRET`. Requests without it are refused.
+- Recordings are in private storage. The app checks who is asking, then gives a link that works for 60 seconds.
+- After restoring a backup, run `npm run after-restore`: it deletes again whoever was deleted since, and stops messages that have probably gone already.
+- Still to come: deleting the copies held by the phone, text and email companies; news of whether a message arrived; correcting a client's details; and real payments.
 
 ## Where things are
 
@@ -174,7 +183,7 @@ Drafts of the paperwork are in `../docs/legal/`: an agreement for each business,
 | `src/core/` | Business logic with no web code: availability (`availability.ts`), bookings, clients, settings, calls, inbox. `src/core/voice/` holds the phone agent: its prompt and tools, call start and end, job sheets and recordings. `src/core/notify/` decides who is told what, when, and sends it. `src/core/billing/` holds plans, minutes and payments. `src/core/privacy/` holds downloads, deletion, the clean-up and the privacy page. |
 | `src/voice/` | The Vapi webhook, simulated calls and their scenarios. |
 | `src/db/` | Database schema (`schema.ts`) and connection. Migrations are in `drizzle/`. |
-| `src/app/admin/` | Founder area: list of businesses, the setup page for each, the Test outbox, and your company details. |
+| `src/app/admin/` | Founder area: list of businesses, the setup page for each, Messages, the approved list, System, and your company details. |
 | `src/app/b/[businessSlug]/` | Owner dashboard: Calendar, Calls, Inbox, Clients, Billing, Settings. |
 | `src/app/privacy/` | The public privacy pages. |
 | `src/components/` | Calendar views, booking panel, booking forms, settings forms, job sheet. |
@@ -187,4 +196,6 @@ Drafts of the paperwork are in `../docs/legal/`: an agreement for each business,
 - The AI follows minimum notice, cancellation notice and how far ahead people can book. Owners can override notice rules, but can't double-book or book outside a staff member's hours.
 - Every query is limited to one business. Opening another business's page gives "not found".
 - Staff logins see the calendar, inbox and clients, but not calls, transcripts, billing or settings, because calls can include health details.
-- Sign-in locks for 15 minutes after 5 wrong passwords for an email, or 30 from one network address. The count is kept in the server's memory.
+- Sign-in locks for 15 minutes after 5 wrong passwords for an email, or 30 from one network address. The count is kept in the database, without the email or address itself.
+- A login can turn on two-step sign-in under **Security**; the founder must, except on the built-in database. **Forgotten your password?** emails a link that works once, for an hour.
+- Removing a login, or changing its role or password, signs that person out at once.

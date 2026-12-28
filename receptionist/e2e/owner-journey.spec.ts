@@ -130,7 +130,7 @@ test('a simulated call shows its job sheet to the owner', async ({ page, baseURL
   await expect(page.getByRole('region', { name: 'Job sheet' })).toHaveCount(0);
 });
 
-test("the owner's job sheet email appears in the test outbox", async ({ page, baseURL }) => {
+test("the owner's job sheet email appears under Messages", async ({ page, baseURL }) => {
   const s = seed();
   const send = (body: unknown, secret: string) => fetch(`${baseURL}/api/voice/vapi`, {
     method: 'POST', headers: { 'content-type': 'application/json', 'x-vapi-secret': secret }, body: JSON.stringify(body),
@@ -296,4 +296,62 @@ test('removing a login signs that person out at once', async ({ page, browser })
   await expect(page.getByRole('listitem', { name: 'Sam (staff)' })).toHaveCount(0);
   await staff.reload();
   await expect(staff).toHaveURL(/\/login/);
+});
+
+test('the founder: approved list, a new business from practice to live, System, and two-step sign-in', async ({ page }) => {
+  await login(page, 'founder@example.com', 'founder-pass');
+  await page.getByRole('link', { name: 'Approved list' }).click();
+  await expect(page.getByRole('heading', { name: 'Approved list' })).toBeVisible();
+  await page.getByLabel('Name', { exact: true }).fill('Alex');
+  await page.getByLabel('Phone number they ring from').fill('07700 900321');
+  await page.getByRole('button', { name: 'Add' }).click();
+  await expect(page.getByRole('listitem', { name: 'Alex' })).toContainText('07700 900321');
+
+  await page.getByRole('link', { name: 'System' }).click();
+  await expect(page.getByRole('row', { name: /^Texts Pretend/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Check connections' }).click();
+  await expect(page.getByRole('listitem').filter({ hasText: 'Recordings: OK' })).toBeVisible();
+  await page.getByRole('button', { name: 'Send test' }).click();
+  await expect(page.getByText('Text: pretend, nothing was sent.')).toBeVisible();
+
+  await page.getByRole('link', { name: 'Businesses' }).click();
+  await page.getByLabel('Business name').fill('Brand New Barber');
+  await page.getByRole('button', { name: 'Create business' }).click();
+  await expect(page.getByRole('heading', { name: 'Brand New Barber Practice' })).toBeVisible();
+  let asked = '';
+  page.once('dialog', (d) => { asked = d.message(); void d.accept(); });
+  await page.getByRole('button', { name: 'Go live' }).click();
+  await expect(page.getByRole('heading', { name: 'Brand New Barber Live' })).toBeVisible();
+  expect(asked).toContain('- Phone number set');
+  expect(asked).toContain('Go live anyway?');
+
+  await page.getByRole('link', { name: 'Security' }).click();
+  await page.getByRole('button', { name: 'Set up' }).click();
+  const secret = (await page.getByTestId('secret').textContent())!;
+  const code = (ahead: number) => codeAt(secret, Math.floor(Date.now() / 30_000) + ahead);
+  await page.getByLabel('Code from the app').fill(code(0));
+  await page.getByRole('button', { name: 'Turn on' }).click();
+  await page.getByLabel('I have saved them').check();
+  await page.getByRole('link', { name: 'Carry on' }).click();
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await login(page, 'founder@example.com', 'founder-pass', false);
+  await page.getByLabel('Code from your phone app').fill(code(1));
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page).toHaveURL(/\/admin/);
+});
+
+test('a forgotten password gives the same answer for anyone, and a used-up link says so', async ({ page }) => {
+  for (const email of ['owner@example.com', 'nobody@example.com']) {
+    await page.goto('/login');
+    await page.getByRole('link', { name: 'Forgotten your password?' }).click();
+    await expect(page.getByRole('heading', { name: 'Forgotten password' })).toBeVisible();
+    await page.getByLabel('Email').fill(email);
+    await page.getByRole('button', { name: 'Email me a link' }).click();
+    await expect(page.getByText("If that address has a login, we've sent it a link.", { exact: false })).toBeVisible();
+  }
+  const res = await page.goto('/login/reset?token=not-a-real-one');
+  expect(res?.headers()['referrer-policy']).toBe('no-referrer');
+  await page.getByLabel('New password').fill('a-new-password');
+  await page.getByRole('button', { name: 'Save password' }).click();
+  await expect(page.getByText('This link has run out or been used.', { exact: false })).toBeVisible();
 });
