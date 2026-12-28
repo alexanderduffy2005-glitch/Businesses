@@ -9,7 +9,7 @@ import {
 } from '@/core/setup';
 import { ForbiddenError, NotFoundError } from '@/core/errors';
 import { localDateTime, addDays } from '@/core/time';
-import { parseServiceForm, parseStaffForm, hoursFrom, parseCallerQuestions } from './settings-forms';
+import { parseNotificationsForm, parseServiceForm, parseStaffForm, hoursFrom, parseCallerQuestions } from './settings-forms';
 
 export type FormState = { ok: boolean; message: string } | null;
 
@@ -49,6 +49,7 @@ export async function saveBusinessAction(businessId: string, _: FormState, f: Fo
     requiresAddress: f.get('requiresAddress') === 'on',
     agentName: str(f, 'agentName'),
     greeting: str(f, 'greeting') || null,
+    privateMessages: f.get('privateMessages') === 'on',
   }));
 }
 
@@ -63,9 +64,7 @@ export async function savePhoneAction(businessId: string, _: FormState, f: FormD
 
 export async function saveNotificationsAction(businessId: string, _: FormState, f: FormData): Promise<FormState> {
   const user = await getSessionUser();
-  return run(async () => updateBusiness(await getDb(), user, businessId, {
-    notificationPrefs: { sms: f.get('sms') === 'on', email: f.get('email') === 'on', weeklyReport: f.get('weeklyReport') === 'on' },
-  }));
+  return run(async () => updateBusiness(await getDb(), user, businessId, parseNotificationsForm(f)));
 }
 
 export async function saveServiceAction(businessId: string, _: FormState, f: FormData): Promise<FormState> {

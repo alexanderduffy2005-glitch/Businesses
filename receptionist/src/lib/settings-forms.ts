@@ -1,4 +1,4 @@
-import type { ServiceInput, StaffInput } from '@/core/setup';
+import type { BusinessPatch, ServiceInput, StaffInput } from '@/core/setup';
 import type { CallerQuestion } from '@/db/schema';
 
 /** How many question rows the Phone form can post. */
@@ -38,6 +38,19 @@ export function parseStaffForm(f: FormData): StaffInput {
     sortOrder: int(f, 'sortOrder'),
     serviceIds: f.getAll('serviceIds').map(String),
     hours: hoursFrom(f, 'starts', 'ends').map((r) => ({ weekday: r.weekday, starts: r.x, ends: r.y })),
+    ...(f.has('mobile') ? { mobile: str(f, 'mobile') || null } : {}),
+    ...(f.has('email') ? { email: str(f, 'email') || null } : {}),
+    ...(f.has('sendJobSheetsField') ? { sendJobSheets: f.get('sendJobSheets') === 'on' } : {}),
+  };
+}
+
+export function parseNotificationsForm(f: FormData): Pick<BusinessPatch, 'notifyMobile' | 'notifyEmail' | 'callBackHangUps' | 'notificationPrefs'> {
+  const on = (k: string) => f.get(k) === 'on';
+  return {
+    notifyMobile: str(f, 'notifyMobile') || null,
+    notifyEmail: str(f, 'notifyEmail') || null,
+    callBackHangUps: on('callBackHangUps'),
+    notificationPrefs: { sms: on('sms'), email: on('email'), weeklyReport: on('weeklyReport') },
   };
 }
 

@@ -5,6 +5,7 @@ import {
 } from '@/lib/settings-actions';
 import { MAX_CALLER_QUESTIONS } from '@/lib/settings-forms';
 import type { Settings } from '@/core/settings';
+import { displayPhone } from '@/core/phone';
 import { WEEKDAYS, formatShortDate, localDate, addDays } from '@/core/time';
 
 type Props = { s: Settings; founder: boolean };
@@ -31,6 +32,9 @@ function HoursGrid({ prefix, a, b, rows }: { prefix: string; a: string; b: strin
 
 export function SettingsForms({ s, founder }: Props) {
   const id = s.business.id;
+  const reachable = !!(s.business.notifyMobile || s.business.notifyEmail);
+  // Offered until something is saved; after that, a removed email stays removed.
+  const suggestedEmail = reachable ? '' : s.users.find((u) => u.role === 'owner')?.email ?? '';
   const bind = <T extends unknown[]>(fn: (businessId: string, ...rest: T) => unknown) => fn.bind(null, id);
   return (
     <div className="stack" style={{ gap: 28, maxWidth: 900 }}>
@@ -47,6 +51,8 @@ export function SettingsForms({ s, founder }: Props) {
             <label className="row" style={{ display: 'flex' }}><input id="biz-addr" name="requiresAddress" type="checkbox" style={{ width: 'auto' }} defaultChecked={s.business.requiresAddress} /> Ask callers for their address</label>
             <label>Agent name<input id="biz-agent" name="agentName" defaultValue={s.business.agentName} /></label>
             <label>Greeting (leave blank for the standard one)<textarea id="biz-greeting" name="greeting" rows={2} defaultValue={s.business.greeting ?? ''} /></label>
+            <label className="row" style={{ display: 'flex' }}><input id="biz-private" name="privateMessages" type="checkbox" style={{ width: 'auto' }} defaultChecked={s.business.privateMessages} /> Keep details out of messages</label>
+            <p className="note">Texts and emails then leave out the service, the caller&apos;s answers and the job sheet. Switch this on for any business that handles health information.</p>
           </ActionForm>
         </section>
       )}
@@ -81,12 +87,20 @@ export function SettingsForms({ s, founder }: Props) {
 
       <section className="card" id="notifications">
         <h2>Notifications</h2>
+        {!reachable && <p className="note">Nothing is sent until you save a mobile number or email.</p>}
         <ActionForm action={bind(saveNotificationsAction) as never}>
+          <div className="row">
+            <label>Mobile<input id="notify-mobile" name="notifyMobile" type="tel" defaultValue={s.business.notifyMobile ? displayPhone(s.business.notifyMobile) : ''} placeholder="07…" /></label>
+            <label>Email<input id="notify-email" name="notifyEmail" type="email" defaultValue={s.business.notifyEmail ?? suggestedEmail} /></label>
+          </div>
           {([['sms', 'Text me after each call'], ['email', 'Email me after each call'], ['weeklyReport', 'Weekly report by email']] as const).map(([k, label]) => (
             <label key={k} className="row" style={{ display: 'flex' }}>
               <input id={`notify-${k}`} name={k} type="checkbox" style={{ width: 'auto' }} defaultChecked={s.business.notificationPrefs[k]} /> {label}
             </label>
           ))}
+          <label className="row" style={{ display: 'flex' }}>
+            <input id="notify-callback" name="callBackHangUps" type="checkbox" style={{ width: 'auto' }} defaultChecked={s.business.callBackHangUps} /> Ring back callers who hang up before getting help
+          </label>
         </ActionForm>
       </section>
 
@@ -138,6 +152,12 @@ export function SettingsForms({ s, founder }: Props) {
                   <label>Name<input id={`staff-name-${m?.id ?? 'new'}`} name="name" defaultValue={m?.name} required /></label>
                   <label>Column order<input id={`staff-order-${m?.id ?? 'new'}`} name="sortOrder" type="number" defaultValue={m?.sortOrder ?? s.staff.length} /></label>
                 </div>
+                <div className="row">
+                  <label>Mobile<input id={`staff-mobile-${m?.id ?? 'new'}`} name="mobile" type="tel" defaultValue={m?.mobile ? displayPhone(m.mobile) : ''} placeholder="07…" /></label>
+                  <label>Email<input id={`staff-email-${m?.id ?? 'new'}`} name="email" type="email" defaultValue={m?.email ?? ''} /></label>
+                </div>
+                <input type="hidden" name="sendJobSheetsField" value="1" />
+                <label className="row" style={{ display: 'flex' }}><input id={`staff-sheets-${m?.id ?? 'new'}`} name="sendJobSheets" type="checkbox" style={{ width: 'auto' }} defaultChecked={m?.sendJobSheets ?? false} /> Send this person job sheets for their bookings</label>
                 {m && <input type="hidden" name="activeField" value="1" />}
                 {m && <label className="row" style={{ display: 'flex' }}><input id={`staff-active-${m.id}`} name="active" type="checkbox" style={{ width: 'auto' }} defaultChecked={m.active} /> Taking bookings</label>}
                 <fieldset className="row" style={{ border: 0, padding: 0 }}>

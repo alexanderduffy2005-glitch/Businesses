@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseServiceForm, parseStaffForm, parseCallerQuestions } from './settings-forms';
+import { parseNotificationsForm, parseServiceForm, parseStaffForm, parseCallerQuestions } from './settings-forms';
 
 const form = (entries: [string, string][]) => { const f = new FormData(); for (const [k, v] of entries) f.append(k, v); return f; };
 
@@ -34,5 +34,20 @@ describe('settings form parsing', () => {
     expect(qs[0]).toEqual({ id: 'keep-me', label: 'Postcode', question: 'What is your postcode?', required: true, serviceIds: ['svc-1'] });
     expect(qs[1]).toMatchObject({ label: 'Urgency', required: false, serviceIds: null });
     expect(qs[1].id).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  it('reads where notifications go', () => {
+    expect(parseNotificationsForm(form([['notifyMobile', ' 07700 900123 '], ['notifyEmail', ''], ['sms', 'on']]))).toEqual({
+      notifyMobile: '07700 900123', notifyEmail: null, callBackHangUps: false,
+      notificationPrefs: { sms: true, email: false, weeklyReport: false },
+    });
+  });
+
+  it('reads staff contact details, and leaves them alone when the form has none', () => {
+    const f = form([['name', 'Sarah'], ['mobile', '07700 900222'], ['email', ''], ['sendJobSheetsField', '1'], ['sendJobSheets', 'on']]);
+    expect(parseStaffForm(f)).toMatchObject({ mobile: '07700 900222', email: null, sendJobSheets: true });
+    expect(parseStaffForm(form([['name', 'Sarah'], ['sendJobSheetsField', '1']])).sendJobSheets).toBe(false);
+    const bare = parseStaffForm(form([['name', 'Sarah']]));
+    expect([bare.mobile, bare.email, bare.sendJobSheets]).toEqual([undefined, undefined, undefined]);
   });
 });
