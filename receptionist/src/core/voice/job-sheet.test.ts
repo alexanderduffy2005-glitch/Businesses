@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { createTestDb } from '@/test/db';
 import { seedSalon } from '@/test/fixtures';
 import { businesses, calls, clients, inboxItems, outbox, type JobSheet } from '@/db/schema';
-import { startCall, endCall } from './call-lifecycle';
+import { closeStuckCalls, startCall, endCall } from './call-lifecycle';
 import { runAction } from './actions';
 import {
   buildJobSheetInput, summariseCall, retryPendingSummaries, BasicJobSheetWriter, ClaudeJobSheetWriter, defaultWriter,
@@ -80,15 +80,49 @@ describe('job sheet', () => {
     expect(await summariseCall(db, callId, new Stub())).toBe('done');
   });
 
-  it('marks a failed summary and stops retrying after three attempts', async () => {
-    const { db, callId } = await endedCall();
+  it('after three failed tries, stores a plain job sheet so the owner still hears about the call', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { db, callId } = await endedCall(book);
     const bad = new Stub(true);
     expect(await summariseCall(db, callId, bad)).toBe('failed');
     expect((await db.select().from(calls))[0]).toMatchObject({ summaryStatus: 'failed', summaryAttempts: 1 });
     expect(await retryPendingSummaries(db, bad)).toBe(0);
+    expect(await db.select().from(outbox).where(eq(outbox.kind, 'call.summarised'))).toHaveLength(0);
+    expect(await retryPendingSummaries(db, bad)).toBe(1);
+    const [c] = await db.select().from(calls);
+    expect(c.summaryStatus).toBe('done');
+    expect(c.jobSheet?.headline).toContain('Booked Cut & colour');
+    expect(await db.select().from(outbox).where(eq(outbox.kind, 'call.summarised'))).toHaveLength(1);
     expect(await retryPendingSummaries(db, bad)).toBe(0);
-    expect(await retryPendingSummaries(db, new Stub())).toBe(0); // three attempts used
     expect(bad.inputs).toHaveLength(3);
+  });
+
+  it('a last try that died part way ends with the plain sheet', async () => {
+    const { db, callId } = await endedCall(book);
+    const w = new Stub();
+    await db.update(calls).set({ summaryClaimedAt: new Date(Date.now() - 9 * 60_000), summaryAttempts: 3 }).where(eq(calls.id, callId));
+    expect(await retryPendingSummaries(db, w)).toBe(0);
+    await db.update(calls).set({ summaryClaimedAt: new Date(Date.now() - 11 * 60_000) }).where(eq(calls.id, callId));
+    expect(await retryPendingSummaries(db, w)).toBe(1);
+    expect((await db.select().from(calls))[0].summaryStatus).toBe('done');
+    expect(w.inputs).toHaveLength(0);
+  });
+
+  it('a call closed without a report gets a job sheet that says so', async () => {
+    const db = await createTestDb();
+    const s = await seedSalon(db);
+    await db.update(businesses).set({ phoneNumber: NUMBER }).where(eq(businesses.id, s.biz.id));
+    const e = { providerCallId: 'v1', toNumber: NUMBER, fromNumber: '+447700900999', startedAt: now };
+    const active = (await startCall(db, e))!;
+    const t = book(s);
+    await runAction({ db, active, callerNumber: e.fromNumber, now }, t.name, t.args);
+    await closeStuckCalls(db, new Date(now.getTime() + 61 * 60_000));
+    expect(await retryPendingSummaries(db, new BasicJobSheetWriter())).toBe(1);
+    expect((await buildJobSheetInput(db, active.call.id)).facts.at(-1)).toBe('The phone service did not report how this call ended.');
+    const [c] = await db.select().from(calls);
+    expect(c.outcome).toBe('booked');
+    expect(c.jobSheet?.headline).toContain('Booked Cut & colour');
+    expect(await db.select().from(outbox).where(eq(outbox.kind, 'call.summarised'))).toHaveLength(1);
   });
 
   it('retries a pending summary', async () => {
@@ -113,5 +147,31 @@ describe('job sheet', () => {
     const fake = { beta: { messages: { parse: async () => ({ stop_reason: 'refusal', parsed_output: null }) } } };
     const w = new ClaudeJobSheetWriter(fake as never);
     await expect(w.write({ businessName: 'X', transcript: [], outcome: 'faq', facts: [], client: null })).rejects.toThrow(/refus/);
+  });
+
+  describe('did the caller get what they rang for', () => {
+    const plain = async (transcript: JobSheetInput['transcript'], facts: string[] = []) =>
+      (await new BasicJobSheetWriter().write({ businessName: 'X', transcript, outcome: 'abandoned', facts, client: null })).resolved;
+    const caller = { speaker: 'caller' as const, text: 'Do you have parking?' };
+
+    it('the plain writer judges by how the call ended', async () => {
+      expect(await plain([])).toBe(false);
+      expect(await plain([{ speaker: 'agent', text: 'Hello, how can I help?' }])).toBe(false);
+      expect(await plain([caller, { speaker: 'agent', text: 'I have 9 o’clock. Shall I book that?' }])).toBe(false);
+      expect(await plain([caller, { speaker: 'agent', text: 'Yes, just behind us.' }])).toBe(true);
+      expect(await plain([], ['Message saved: ring me'])).toBe(true);
+      expect(await plain([], ['The phone service did not report how this call ended.'])).toBe(false);
+    });
+
+    it('someone who hangs up happy counts as answered, not as hung up', async () => {
+      const outcome = async (resolved: boolean) => {
+        const { db, callId } = await endedCall();
+        await db.update(calls).set({ outcome: 'abandoned', endedReason: 'customer-ended-call' }).where(eq(calls.id, callId));
+        await summariseCall(db, callId, { write: async () => ({ ...sheet, resolved }) });
+        return (await db.select().from(calls))[0].outcome;
+      };
+      expect(await outcome(true)).toBe('faq');
+      expect(await outcome(false)).toBe('abandoned');
+    });
   });
 });

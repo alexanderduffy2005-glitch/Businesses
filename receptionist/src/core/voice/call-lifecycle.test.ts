@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { createTestDb } from '@/test/db';
 import { seedSalon } from '@/test/fixtures';
 import { businesses, calls, inboxItems } from '@/db/schema';
-import { startCall, endCall, getActiveCall, recordAction, outcomeFor } from './call-lifecycle';
+import { startCall, endCall, closeStuckCalls, getActiveCall, recordAction, outcomeFor } from './call-lifecycle';
 import type { CallEnd } from './types';
 
 const NUMBER = '+441632960001';
@@ -89,5 +89,47 @@ describe('call lifecycle', () => {
     expect(items[0].body).toContain('Follow up needed');
     const [row] = await db.select().from(calls);
     expect(row.outcome).toBe('message');
+  });
+
+  it('an outgoing call nobody answered is "no answer"', () => {
+    expect(outcomeFor([], 'customer-did-not-answer', { direction: 'outbound', callerSpoke: false })).toBe('no_answer');
+    expect(outcomeFor([], 'assistant-ended-call', { direction: 'outbound', callerSpoke: true })).toBe('faq');
+    expect(outcomeFor([{ kind: 'booked', bookingId: 'b' }], 'x', { direction: 'outbound', callerSpoke: false })).toBe('booked');
+    expect(outcomeFor([], 'customer-ended-call', { direction: 'inbound', callerSpoke: false })).toBe('abandoned');
+  });
+
+  it('closes a call whose ending was never reported, after an hour', async () => {
+    const { db } = await setup();
+    await startCall(db, start({ providerCallId: 'old', fromNumber: null }));
+    await startCall(db, start({ providerCallId: 'recent', fromNumber: null }));
+    await db.update(calls).set({ startedAt: new Date(t0.getTime() + 2 * 60_000) }).where(eq(calls.providerCallId, 'recent'));
+    const now = new Date(t0.getTime() + 61 * 60_000);
+    expect(await closeStuckCalls(db, now)).toBe(1);
+    expect(await closeStuckCalls(db, now)).toBe(0);
+    const rows = Object.fromEntries((await db.select().from(calls)).map((c) => [c.providerCallId, c]));
+    expect(rows.old).toMatchObject({ status: 'ended', endedReason: 'no-report', summaryStatus: 'pending', outcome: 'abandoned' });
+    expect(rows.recent.status).toBe('in_progress');
+  });
+
+  it('closing a call that only hit errors still leaves the owner a follow-up', async () => {
+    const { db } = await setup();
+    const a = await startCall(db, start());
+    await recordAction(db, a!.call.id, { kind: 'error', tool: 'book' });
+    await closeStuckCalls(db, new Date(t0.getTime() + 61 * 60_000));
+    expect(await db.select().from(inboxItems)).toHaveLength(1);
+    expect((await db.select().from(calls))[0].outcome).toBe('message');
+  });
+
+  it('a report that arrives after the call was closed fills in what was said', async () => {
+    const { db } = await setup();
+    await startCall(db, start());
+    await closeStuckCalls(db, new Date(t0.getTime() + 61 * 60_000));
+    const late = await endCall(db, end({ recordingUrl: 'https://rec.test/1' }));
+    expect(late!.firstEnd).toBe(false);
+    expect((await db.select().from(calls))[0]).toMatchObject({
+      endedReason: 'assistant-ended-call', durationSeconds: 95, transcript: end().transcript, recordingUrl: 'https://rec.test/1',
+    });
+    await endCall(db, end({ transcript: [] })); // a second report changes nothing
+    expect((await db.select().from(calls))[0].transcript).toEqual(end().transcript);
   });
 });

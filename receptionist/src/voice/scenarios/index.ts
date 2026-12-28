@@ -116,7 +116,7 @@ export const scenarios: Scenario[] = [
     turns: [
       { caller: 'Can I book a cut and colour tomorrow?' },
       ...findCut(),
-      { agent: 'I have 9 o’clock with Sarah…' },
+      { agent: 'I have 9 o’clock with Sarah. Shall I book that?' },
     ],
   },
   {

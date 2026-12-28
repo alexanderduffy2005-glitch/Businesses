@@ -1,7 +1,7 @@
 /** The owner's job sheet for a call: what the customer wants, what needs doing, where and when. */
 import Anthropic from '@anthropic-ai/sdk';
 import { betaStandardSchemaOutputFormat } from '@anthropic-ai/sdk/helpers/beta/standard-schema';
-import { and, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '@/db/client';
 import {
@@ -10,8 +10,10 @@ import {
 import type { CallOutcome } from '../calls';
 import { OUTCOME_LABELS } from '../calls';
 import { spokenTime } from '../time';
+import { NO_REPORT } from './call-lifecycle';
 
 export const MAX_SUMMARY_ATTEMPTS = 3;
+const NO_REPORT_FACT = 'The phone service did not report how this call ended.';
 
 export const jobSheetSchema = z.object({
   headline: z.string().max(120).describe('One line: what, who, when, where. e.g. "Boiler leak, Mrs Patel, quote visit Tue 10:00, SW4 7QR"'),
@@ -22,6 +24,7 @@ export const jobSheetSchema = z.object({
   details: z.array(z.object({ label: z.string(), value: z.string() })).max(15).describe('Answers and key facts the owner needs'),
   promised: z.array(z.string()).max(10).describe('Anything the agent told the caller would happen'),
   urgency: z.enum(['normal', 'soon', 'urgent']),
+  resolved: z.boolean().describe('True if the caller got what they rang for, or what they wanted was booked or noted. False if they left before that.'),
 }) satisfies z.ZodType<JobSheet>;
 
 export type JobSheetInput = {
@@ -62,6 +65,8 @@ export class BasicJobSheetWriter implements JobSheetWriter {
     const who = i.client?.name && i.client.name !== 'Unknown caller' ? i.client.name : 'Caller';
     const main = i.facts[0] ?? `${OUTCOME_LABELS[i.outcome]} call`;
     const said = i.transcript.filter((t) => t.speaker === 'caller').map((t) => t.text).join(' ');
+    const last = i.transcript.at(-1);
+    const leftHanging = last?.speaker === 'agent' && last.text.trim().endsWith('?');
     return {
       headline: `${who}: ${main}`.slice(0, 120),
       wants: said.slice(0, 600) || 'No details given.',
@@ -74,6 +79,7 @@ export class BasicJobSheetWriter implements JobSheetWriter {
       }),
       promised: [],
       urgency: 'normal',
+      resolved: i.facts.some((f) => f !== NO_REPORT_FACT) || (said !== '' && !leftHanging),
     };
   }
 }
@@ -114,6 +120,7 @@ export async function buildJobSheetInput(db: Db, callId: string): Promise<JobShe
       for (const [k, v] of Object.entries(it.data)) if (k !== 'bestTime' && k !== 'name') facts.push(`Caller answer: ${k} = ${v}`);
     }
   }
+  if (c.endedReason === NO_REPORT) facts.push(NO_REPORT_FACT);
   const [client] = clientId ? await db.select().from(clients).where(eq(clients.id, clientId)) : [];
   return {
     businessName: row.businessName,
@@ -133,24 +140,38 @@ export async function summariseCall(db: Db, callId: string, writer: JobSheetWrit
   const [claimed] = await db.update(calls).set({ summaryAttempts: sql`${calls.summaryAttempts} + 1`, summaryStatus: 'pending', summaryClaimedAt: new Date() })
     .where(and(eq(calls.id, callId), inArray(calls.summaryStatus, ['pending', 'failed']), lt(calls.summaryAttempts, MAX_SUMMARY_ATTEMPTS),
       or(isNull(calls.summaryClaimedAt), lt(calls.summaryClaimedAt, stale))))
-    .returning({ id: calls.id, businessId: calls.businessId });
+    .returning({ id: calls.id, businessId: calls.businessId, attempts: calls.summaryAttempts });
   if (!claimed) return 'skipped';
   try {
-    const sheet = await writer.write(await buildJobSheetInput(db, callId));
-    // Inbox items keep the caller's own words: staff can read the inbox, and a job sheet can hold call details.
-    const [stored] = await db.transaction(async (tx) => {
-      const rows = await tx.update(calls).set({ jobSheet: sheet, summary: sheet.headline, summaryStatus: 'done', summaryClaimedAt: null })
-        .where(and(eq(calls.id, callId), eq(calls.summaryStatus, 'pending'))).returning({ id: calls.id });
-      if (rows.length) await tx.insert(outbox).values({ businessId: claimed.businessId, kind: 'call.summarised', payload: { callId } });
-      return rows;
-    });
-    return stored ? 'done' : 'skipped';
+    return await storeSheet(db, claimed, await writer.write(await buildJobSheetInput(db, callId)));
   } catch (e) {
     console.error(`job sheet for call ${callId} failed`, e);
+    if (claimed.attempts >= MAX_SUMMARY_ATTEMPTS) return storePlainSheet(db, claimed);
     await db.update(calls).set({ summaryStatus: 'failed', summaryClaimedAt: null }).where(eq(calls.id, callId));
     return 'failed';
   }
 }
+
+type Claimed = { id: string; businessId: string };
+
+/** Saves the sheet and queues the owner's messages, once per call. Inbox items keep the caller's own words: staff can read
+ *  the inbox, and a job sheet can hold call details. */
+async function storeSheet(db: Db, call: Claimed, sheet: JobSheet): Promise<'done' | 'skipped'> {
+  return db.transaction(async (tx) => {
+    const rows = await tx.update(calls).set({
+      jobSheet: sheet, summary: sheet.headline, summaryStatus: 'done', summaryClaimedAt: null,
+      // Someone who hung up after getting their answer did not "hang up" on us.
+      ...(sheet.resolved ? { outcome: sql`case when ${calls.outcome} = 'abandoned' then 'faq' else ${calls.outcome} end` } : {}),
+    }).where(and(eq(calls.id, call.id), eq(calls.summaryStatus, 'pending'))).returning({ id: calls.id });
+    if (!rows.length) return 'skipped';
+    await tx.insert(outbox).values({ businessId: call.businessId, kind: 'call.summarised', payload: { callId: call.id } });
+    return 'done';
+  });
+}
+
+/** The factual sheet, for when the AI could not write one: the owner still needs to hear about the call. */
+const storePlainSheet = async (db: Db, call: Claimed) =>
+  storeSheet(db, call, await new BasicJobSheetWriter().write(await buildJobSheetInput(db, call.id)));
 
 /** Summarises every ended call still waiting for a job sheet. Returns how many were written. */
 export async function retryPendingSummaries(db: Db, writer: JobSheetWriter, maxAttempts = MAX_SUMMARY_ATTEMPTS): Promise<number> {
@@ -158,5 +179,11 @@ export async function retryPendingSummaries(db: Db, writer: JobSheetWriter, maxA
     .where(and(eq(calls.status, 'ended'), inArray(calls.summaryStatus, ['pending', 'failed']), lt(calls.summaryAttempts, maxAttempts)));
   let done = 0;
   for (const r of rows) if ((await summariseCall(db, r.id, writer)) === 'done') done++;
+  // The last try died part way: nobody else will write these.
+  const dead = await db.select({ id: calls.id, businessId: calls.businessId }).from(calls).where(and(
+    eq(calls.status, 'ended'), eq(calls.summaryStatus, 'pending'), gte(calls.summaryAttempts, MAX_SUMMARY_ATTEMPTS),
+    lt(calls.summaryClaimedAt, new Date(Date.now() - SUMMARY_LEASE_MS)),
+  ));
+  for (const r of dead) if ((await storePlainSheet(db, r)) === 'done') done++;
   return done;
 }
