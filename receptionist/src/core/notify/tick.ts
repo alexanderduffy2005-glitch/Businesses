@@ -1,5 +1,8 @@
 /** The run that happens every minute: sends whatever is due, and finishes off calls. Running it twice at once is safe. */
 import type { Db } from '@/db/client';
+import { queueBillingNotices } from '../billing/notices';
+import type { Payments } from '../billing/payments';
+import { closePeriods, rollPeriods, sendExtras } from '../billing/periods';
 import { read, type Now } from '../run';
 import { checkSecret } from '../secret';
 import { voiceModel } from '../voice/agent-config';
@@ -12,10 +15,12 @@ import { queueReminders, queueWeeklyReports } from './scheduled';
 import { sendDue } from './send';
 import type { Senders } from './types';
 
-export type TickDeps = { db: Db; now: Now; writer: JobSheetWriter; store: RecordingStore; fetchFn: typeof fetch; senders: Senders };
+export type TickDeps = { db: Db; now: Now; writer: JobSheetWriter; store: RecordingStore; fetchFn: typeof fetch; senders: Senders; payments: () => Payments };
 export type TickResult = {
   stuckCalls: number; jobSheets: number; recordings: number; events: number; reminders: number; reports: number;
   sent: number; failed: number; skipped: number; callBacks: number;
+  /** Billing months started or added up, and emails about them. */
+  billing: number; extras: number;
   /** The parts that failed; the rest still ran. */
   errors: string[];
 };
@@ -42,6 +47,7 @@ export async function runTick(d: TickDeps): Promise<TickResult> {
   const stuckCalls = await part('stuckCalls', () => closeStuckCalls(db, at()), 0);
   const reminders = await part('reminders', () => queueReminders(db, at()), 0);
   const reports = await part('reports', () => queueWeeklyReports(db, at()), 0);
+  const billing = await part('billing', async () => (await rollPeriods(db, at())) + (await closePeriods(db, at())) + (await queueBillingNotices(db, at())), 0);
   await send();
   const callBacks = await part('callBacks', () => startCallbacks(db, d.senders.dialler, now, {
     baseUrl, secret: process.env.VAPI_WEBHOOK_SECRET ?? '', model: voiceModel(),
@@ -49,8 +55,9 @@ export async function runTick(d: TickDeps): Promise<TickResult> {
   // These wait on other companies' servers, so they come last: a slow one must not hold up what is ready to go.
   const jobSheets = await part('jobSheets', () => retryPendingSummaries(db, d.writer), 0);
   if (jobSheets) await send();
+  const extras = await part('extras', () => sendExtras(db, d.payments(), at()), 0);
   const recordings = await part('recordings', () => retryMissingRecordings(db, d.store, d.fetchFn, { now: at() }), 0);
-  return { stuckCalls, jobSheets, recordings, reminders, reports, ...messages, callBacks, errors };
+  return { stuckCalls, jobSheets, recordings, reminders, reports, ...messages, callBacks, billing, extras, errors };
 }
 
 /** POST /api/notify with "Authorization: Bearer <NOTIFY_SECRET>": runs once, and answers 500 if any part failed. */

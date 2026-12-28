@@ -3,6 +3,7 @@
 //   --watch  keep running, once a minute
 //   --url    ask a running copy of the app to do it (needs NOTIFY_SECRET to match the server's)
 import { connect } from '../src/db/connect';
+import { getPayments } from '../src/core/billing/payments';
 import { getSenders } from '../src/core/notify/senders';
 import { runTick, type TickResult } from '../src/core/notify/tick';
 import { defaultWriter } from '../src/core/voice/job-sheet';
@@ -24,7 +25,7 @@ async function direct(): Promise<() => Promise<TickResult>> {
     console.log('Note: the built-in test database can only be open in one program. If the app is running, use --url http://localhost:3000 instead.');
   }
   const db = await connect(), senders = getSenders(), writer = defaultWriter(), store = new LocalRecordingStore(recordingsDir());
-  return () => runTick({ db, now: () => new Date(), writer, store, fetchFn: fetch, senders });
+  return () => runTick({ db, now: () => new Date(), writer, store, fetchFn: fetch, senders, payments: getPayments });
 }
 
 function report(r: TickResult) {

@@ -22,3 +22,9 @@ export function parsePence(s: string): number | null {
 
 export const VAT_RATE = 0.2;
 export const vatOn = (net: number, registered: boolean): number => (registered ? Math.round(net * VAT_RATE) : 0);
+
+/** "£99 a month · 300 minutes included · 25p per extra minute". */
+export function planLine(p: { monthlyPence: number; includedMinutes: number; extraPence: number }, vat: boolean): string {
+  const plus = vat ? ' + VAT' : '';
+  return `${formatPence(p.monthlyPence)}${plus} a month · ${p.includedMinutes.toLocaleString('en-GB')} minutes included · ${perMinute(p.extraPence)}${plus} per extra minute`;
+}

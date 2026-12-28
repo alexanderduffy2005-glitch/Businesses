@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { createTestDb } from '@/test/db';
-import { seedSalon, addBooking } from '@/test/fixtures';
+import { seedSalon, addBooking, addCall, addPlan } from '@/test/fixtures';
 import { businesses, calls, clients, messages } from '@/db/schema';
 import type { Db } from '@/db/client';
 import { startCall, endCall } from '../voice/call-lifecycle';
@@ -9,6 +9,8 @@ import { runAction } from '../voice/actions';
 import { BasicJobSheetWriter } from '../voice/job-sheet';
 import { handleNotify, runTick, type TickDeps } from './tick';
 import { testSenders } from './senders';
+import { getPayments } from '../billing/payments';
+import { playPayment } from '../billing/test-payments';
 
 const fail = vi.hoisted(() => ({ events: false }));
 vi.mock('./queue', async (importOriginal) => {
@@ -35,7 +37,7 @@ afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); fail.events = false;
 
 const deps = (over: Partial<TickDeps> = {}): TickDeps => ({
   db, now, writer: new BasicJobSheetWriter(), store: { put: async () => {}, get: async () => null },
-  fetchFn: (async () => new Response(new Uint8Array([1]))) as typeof fetch, senders: testSenders(), ...over,
+  fetchFn: (async () => new Response(new Uint8Array([1]))) as typeof fetch, senders: testSenders(), payments: getPayments, ...over,
 });
 /** A call that booked Jane in, ended, with its job sheet still to write. */
 async function bookedCall() {
@@ -49,9 +51,19 @@ describe('the minute-by-minute run', () => {
   it('takes a finished call all the way to its messages, once', async () => {
     await bookedCall();
     expect(await runTick(deps())).toEqual({
-      stuckCalls: 0, jobSheets: 1, recordings: 1, events: 2, reminders: 0, reports: 1, sent: 3, failed: 0, skipped: 1, callBacks: 0, errors: [],
+      stuckCalls: 0, jobSheets: 1, recordings: 1, events: 2, reminders: 0, reports: 1, sent: 3, failed: 0, skipped: 1, callBacks: 0, billing: 0, extras: 0, errors: [],
     });
     expect(await runTick(deps())).toMatchObject({ events: 0, sent: 0, skipped: 0 });
+  });
+
+  it('billing runs with everything else, and payments being switched wrongly never stops messages', async () => {
+    await addPlan(db, s.biz.id);
+    await playPayment(db, s.biz.id, 'sign-up', new Date('2026-12-01T10:00:00Z'));
+    await addCall(db, s.biz.id, null, { startedAt: new Date('2026-12-10T10:00:00Z'), durationSeconds: 301 * 60 });
+    await bookedCall();
+    const r = await runTick(deps({ payments: () => { throw new Error('Live payments are not available yet'); } }));
+    expect(r).toMatchObject({ billing: 2, extras: 0, errors: ['extras'], sent: 3, recordings: 1 });
+    expect(await runTick(deps())).toMatchObject({ billing: 0, extras: 1, errors: [] });
   });
 
   it('a job sheet that cannot be written yet does not hold up the client', async () => {

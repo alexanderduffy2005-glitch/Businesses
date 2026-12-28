@@ -7,31 +7,29 @@ import { z } from 'zod';
 import type { Db } from '@/db/client';
 import {
   bookings, businesses, callbacks, calls, clients, services, staff,
-  type Booking, type Business, type CallRow, type Client, type JobSheet, type Message, type Staff,
+  type Booking, type CallRow, type Client, type JobSheet, type Message, type Staff,
 } from '@/db/schema';
 import { outcomeLabel } from '../calls';
 import { displayPhone, isUkMobile } from '../phone';
 import { cut } from '../run';
 import { formatDateTime, localDate } from '../time';
 import { emailBody, smsText, type EmailPart } from './format';
+import { billingRecipient, billingWords, isBilling } from '../billing/emails';
+import { getCompany } from '../billing/company';
 import { bookingIdsOf, type QueuedBooking } from './queue';
 import { reportWords, weeklyReport } from './report';
 import { REMINDER_ENDS, atUk } from './timing';
 import type { Content, MessageKind, Rendered } from './types';
+import { GONE, Skip, type Ctx, type Words } from './words';
 
-class Skip extends Error {}
 const CHANGED = 'The booking has changed since';
 const PASSED = 'The booking time has passed';
-const GONE = 'No longer exists';
 const OFF = 'Switched off';
 const NO_MOBILE = 'No mobile number', NO_EMAIL = 'No email address', BAD_EMAIL = "The email address doesn't look right";
 /** Reasons that mean there was no way to reach someone. */
 export const UNREACHABLE: string[] = [NO_MOBILE, NO_EMAIL, BAD_EMAIL];
 
 type Job = { booking: Booking; client: Client; service: string; staff: Staff };
-/** What a message says: its first sentence, what follows, an ending that is never cut from a text, and the email's body. */
-type Words = { head: string; after?: string; tail?: string; parts: EmailPart[] };
-type Ctx = { db: Db; m: Message; now: Date; baseUrl: string; business: Business };
 
 const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim();
 const clip = (s: string, n: number) => { const t = oneLine(s); return t.length <= n ? t : `${cut(t, n - 3).trimEnd()}...`; };
@@ -248,6 +246,11 @@ async function compose(c: Ctx): Promise<Content> {
   } else if (m.audience === 'staff') {
     const r = await staffWords(c);
     [to, words] = [address(c, r.to), r.words];
+  } else if (isBilling(m.kind)) {
+    // From the founder's company, not the business: the business is the one being billed.
+    to = address(c, { mobile: null, email: await billingRecipient(c) });
+    words = await billingWords(c);
+    return { to, fromName: oneLine((await getCompany(c.db)).name) || 'AI receptionist', replyTo: null, subject: clip(words.head, 200), ...emailBody(oneLine(words.head), words.parts) };
   } else {
     const weekly = m.kind === 'owner.weekly';
     if (!b.notificationPrefs[weekly ? 'weeklyReport' : m.channel]) throw new Skip(OFF);

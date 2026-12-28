@@ -8,6 +8,7 @@ import { insertMessage } from '../notify/queue';
 import { ValidationError, founderOnly, guard, parse } from '../setup';
 import { localDate } from '../time';
 import { lastDay } from './dates';
+import { billingEmail } from './emails';
 import { stopSubscription } from './events';
 import type { Payments } from './payments';
 import { lastPeriod, lockSubscription, rollSubscription } from './periods';
@@ -93,4 +94,16 @@ export async function endPlan(db: Db, payments: Payments, actor: SessionUser, bu
         .where(eq(subscriptions.id, s.id));
     }
   });
+}
+
+/** Emails the owner a link to their Billing page, where they enter their card. */
+export async function sendPaymentLink(db: Db, actor: SessionUser, businessId: string, now: Date): Promise<void> {
+  founderOnly(actor);
+  guard(actor, businessId);
+  const s = await liveSubscription(db, businessId);
+  if (!s) throw new ValidationError('Save a plan first');
+  if (s.status !== 'awaiting') throw new ValidationError('Payment is already set up');
+  if (!(await billingEmail(db, businessId))) throw new ValidationError('Add an email address for the owner first');
+  const key = `payment-link:${s.id}:${Math.floor(now.getTime() / 60_000)}`; // a double click sends one
+  await insertMessage(db, { businessId, key, groupKey: key, audience: 'owner', channel: 'email', kind: 'owner.payment-link', dueAt: now });
 }

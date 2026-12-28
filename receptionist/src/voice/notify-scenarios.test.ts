@@ -5,6 +5,7 @@ import { createTestDb } from '@/test/db';
 import { seedSalon, addBooking } from '@/test/fixtures';
 import { bookings, businesses, callbacks, calls, messages, staff } from '@/db/schema';
 import { BasicJobSheetWriter } from '@/core/voice/job-sheet';
+import { getPayments } from '@/core/billing/payments';
 import { runTick } from '@/core/notify/tick';
 import { testSenders } from '@/core/notify/senders';
 import type { Senders } from '@/core/notify/types';
@@ -57,7 +58,7 @@ async function play({ db, s }: World, name: string, startedAt = NOW) {
   await Promise.all(deferred);
 }
 const tick = async (x: World, now: Date, senders: Senders = testSenders()) => {
-  const r = await runTick({ db: x.db, now, writer: new BasicJobSheetWriter(), store, fetchFn, senders });
+  const r = await runTick({ db: x.db, now, writer: new BasicJobSheetWriter(), store, fetchFn, senders, payments: getPayments });
   expect(r.errors).toEqual([]);
 };
 const sent = async (x: World) => (await x.db.select().from(messages)).map((m) => `${m.audience} ${m.channel} ${m.kind} ${m.status}`).sort();
