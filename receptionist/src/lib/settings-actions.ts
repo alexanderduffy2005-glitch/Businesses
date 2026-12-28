@@ -4,7 +4,7 @@ import { redirect } from 'next/navigation';
 import { getDb } from '@/db';
 import { getSessionUser, requireFounder } from '@/lib/session';
 import {
-  createBusiness, updateBusiness, upsertService, upsertStaff, setOpeningHours, addClosure, removeClosure, setFaqs, createUser,
+  createBusiness, updateBusiness, upsertService, upsertStaff, setOpeningHours, addClosure, removeClosure, setFaqs, createUser, setPhonePaused,
   ValidationError,
 } from '@/core/setup';
 import { ForbiddenError, NotFoundError } from '@/core/errors';
@@ -114,6 +114,11 @@ export async function createUserAction(businessId: string, _: FormState, f: Form
   return run(async () => createUser(await getDb(), user, {
     email: str(f, 'email'), name: str(f, 'name'), role: str(f, 'role') === 'staff' ? 'staff' : 'owner', businessId, password: str(f, 'password'),
   }), 'User created');
+}
+
+export async function pausePhoneAction(businessId: string, paused: boolean): Promise<FormState> {
+  const user = await getSessionUser();
+  return run(async () => setPhonePaused(await getDb(), user, businessId, paused, new Date()), paused ? 'Phone line paused' : 'Phone line is on');
 }
 
 export async function savePlanAction(businessId: string, _: FormState, f: FormData): Promise<FormState> {

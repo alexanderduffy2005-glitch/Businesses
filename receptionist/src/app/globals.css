@@ -105,3 +105,4 @@ th { font-size: 13px; color: var(--mute); font-weight: 600; }
 
 /* Billing */
 .meter { width: 100%; height: 14px; accent-color: var(--accent); }
+.banner { margin: 0 0 16px; padding: 10px 14px; border-radius: 10px; border: 1.5px solid var(--coral); font-weight: 600; }

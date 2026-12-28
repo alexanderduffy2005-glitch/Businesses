@@ -5,7 +5,7 @@ import { eq, sql } from 'drizzle-orm';
 import { getSettings } from '@/core/settings';
 import { checkSecret } from '@/core/secret';
 import { buildAssistant, voiceModel } from '@/core/voice/agent-config';
-import { startCall, getActiveCall, endCall } from '@/core/voice/call-lifecycle';
+import { startCall, getActiveCall, endCall, phoneLineState } from '@/core/voice/call-lifecycle';
 import { runAction, type ActionResult } from '@/core/voice/actions';
 import { summariseCall, type JobSheetWriter } from '@/core/voice/job-sheet';
 import { copyRecording, type RecordingStore } from '@/core/voice/recordings';
@@ -94,6 +94,8 @@ export type VoiceDeps = {
   defer: (fn: () => Promise<void>) => void;
 };
 
+/** Read out to callers while the line is stopped. */
+export const PAUSED_MESSAGE = "Sorry, we can't take your call right now. Please try again later.";
 const NOT_SET_UP = 'This number is not set up.';
 const json = (body: unknown, status = 200) => Response.json(body, { status });
 
@@ -113,7 +115,7 @@ export async function handleVoice(req: Request, deps: VoiceDeps): Promise<Respon
 
   if (e.type === 'assistant-request') {
     const active = await startCall(db, e.start);
-    if (!active) return json({ error: NOT_SET_UP });
+    if (!active) return json({ error: (await phoneLineState(db, e.start.toNumber)) === 'stopped' ? PAUSED_MESSAGE : NOT_SET_UP });
     const base = (process.env.PUBLIC_BASE_URL ?? '').replace(/\/$/, '');
     const assistant = buildAssistant(await getSettings(db, active.businessId), deps.now(), {
       serverUrl: `${base}/api/voice/vapi`, secret: secret!, model: voiceModel(),

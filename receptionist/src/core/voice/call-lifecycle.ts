@@ -11,12 +11,27 @@ export type ActiveCall = { call: CallRow; businessId: string };
 
 export const FOLLOW_UP_MESSAGE = 'Follow up needed: the system had a problem during this call. Listen to the recording or read the transcript.';
 
-/** Finds the business by the number dialled and opens (or re-opens) its call record. Null when no business uses the number. */
+/** Whether a number is answered: "stopped" while the founder has paused it, or once its business has closed. */
+export async function phoneLineState(db: Db, toNumber: string): Promise<'open' | 'stopped' | 'unknown'> {
+  const to = normaliseUkPhone(toNumber);
+  const [b] = to ? await db.select({ paused: businesses.phonePausedAt, closed: businesses.closedAt }).from(businesses).where(eq(businesses.phoneNumber, to)) : [];
+  return !b ? 'unknown' : b.paused || b.closed ? 'stopped' : 'open';
+}
+
+/**
+ * Finds the business by the number dialled and opens (or re-opens) its call record. Null when no business uses the
+ * number, or its line is stopped; a call that began before it was stopped carries on.
+ */
 export async function startCall(db: Db, e: CallStart): Promise<ActiveCall | null> {
   const to = normaliseUkPhone(e.toNumber);
   if (!to) return null;
-  const [biz] = await db.select({ id: businesses.id }).from(businesses).where(eq(businesses.phoneNumber, to));
+  const [biz] = await db.select({ id: businesses.id, paused: businesses.phonePausedAt, closed: businesses.closedAt }).from(businesses).where(eq(businesses.phoneNumber, to));
   if (!biz) return null;
+  const known = () => db.select().from(calls).where(and(eq(calls.providerCallId, e.providerCallId), eq(calls.businessId, biz.id)));
+  if (biz.paused || biz.closed) {
+    const [call] = await known();
+    return call ? { call, businessId: biz.id } : null;
+  }
   const from = e.fromNumber ? normaliseUkPhone(e.fromNumber) ?? e.fromNumber : null;
   const [client] = from
     ? await db.select({ id: clients.id }).from(clients).where(and(eq(clients.businessId, biz.id), eq(clients.phone, from)))
@@ -25,7 +40,7 @@ export async function startCall(db: Db, e: CallStart): Promise<ActiveCall | null
     businessId: biz.id, providerCallId: e.providerCallId, toNumber: to, fromNumber: from ?? 'withheld',
     clientId: client?.id ?? null, startedAt: e.startedAt, status: 'in_progress', outcome: null,
   }).onConflictDoNothing({ target: calls.providerCallId });
-  const [call] = await db.select().from(calls).where(and(eq(calls.providerCallId, e.providerCallId), eq(calls.businessId, biz.id)));
+  const [call] = await known();
   return call ? { call, businessId: biz.id } : null;
 }
 

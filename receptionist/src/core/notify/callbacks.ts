@@ -31,8 +31,8 @@ export async function queueCallback(tx: Db, call: CallRow, now: Date): Promise<C
   const phone = call.fromNumber;
   if (call.direction !== 'inbound' || call.outcome !== 'abandoned' || call.endedReason !== 'customer-ended-call') return null;
   if (call.jobSheet?.resolved !== false || !canRing(phone)) return null;
-  const [biz] = await tx.select({ on: businesses.callBackHangUps, line: businesses.phoneNumber }).from(businesses).where(eq(businesses.id, call.businessId));
-  if (!biz?.on || phone === biz.line) return null;
+  const [biz] = await tx.select({ on: businesses.callBackHangUps, line: businesses.phoneNumber, paused: businesses.phonePausedAt, closed: businesses.closedAt }).from(businesses).where(eq(businesses.id, call.businessId));
+  if (!biz?.on || biz.paused || biz.closed || phone === biz.line) return null;
   const [waiting] = await tx.select({ id: callbacks.id }).from(callbacks).where(and(
     eq(callbacks.businessId, call.businessId), eq(callbacks.phone, phone), inArray(callbacks.status, ['queued', 'dialling']),
   )).limit(1);
@@ -71,10 +71,12 @@ async function claim(db: Db, id: string, now: Date): Promise<{ cb: Callback; cal
     if (!cb) return null;
     const [{ call, biz }] = await tx.select({ call: calls, biz: businesses }).from(calls).innerJoin(businesses, eq(businesses.id, calls.businessId)).where(eq(calls.id, cb.callId));
     const cancel = async (reason: string, tellOwner: boolean) => { await giveUp(tx, cb, { status: 'cancelled', reason }, tellOwner); return null; };
+    if (biz.closedAt) return cancel('The business has closed', false);
     if (!biz.callBackHangUps) return cancel('Switched off', false);
     const since = await sinceThen(tx, cb, call);
     if (since === 'helped') return cancel('They rang again', false);
     if (await rungToday(tx, cb, now)) return cancel('Already rung back', false);
+    if (biz.phonePausedAt) return cancel('Phone line paused', true);
     if (!biz.phoneNumber) return cancel('No phone number set', true);
     const latest = plus(endOf(call), LATEST_MS);
     if (now > latest) return cancel('Too late to ring back', true);

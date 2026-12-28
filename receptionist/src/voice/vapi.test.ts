@@ -2,10 +2,10 @@ import { describe, it, expect, afterEach, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { createTestDb } from '@/test/db';
 import { seedSalon } from '@/test/fixtures';
-import { businesses, calls, inboxItems } from '@/db/schema';
+import { businesses, calls, inboxItems, invoices } from '@/db/schema';
 import { BasicJobSheetWriter } from '@/core/voice/job-sheet';
 import type { RecordingStore } from '@/core/voice/recordings';
-import { parseVapi, checkSecret, handleVoice } from './vapi';
+import { PAUSED_MESSAGE, parseVapi, checkSecret, handleVoice } from './vapi';
 
 const NUMBER = '+441632960001';
 const SECRET = 'test-secret';
@@ -121,5 +121,33 @@ describe('handleVoice', () => {
     expect(c.summaryStatus).toBe('done');
     expect(c.recordingPath).toBe(`${c.id}.mp3`);
     expect(c.recordingUrl).toBe('https://r.test/a.mp3');
+  });
+
+  const end = (id: string) => ({ type: 'end-of-call-report', ...base, call: { ...call, id }, endedReason: 'customer-ended-call', endedAt: '2027-01-04T08:02:00.000Z', artifact: { messages: [{ role: 'user', message: 'Hello' }] } });
+
+  it.each(['phonePausedAt', 'closedAt'] as const)('callers to a stopped line (%s) hear why, and nothing is recorded or charged', async (field) => {
+    const { db, post } = await setup();
+    await db.update(businesses).set({ [field]: new Date() });
+    expect(await (await post({ type: 'assistant-request', ...base })).json()).toEqual({ error: PAUSED_MESSAGE });
+    expect((await post(end('vc-1'))).status).toBe(200);
+    expect(await db.select().from(calls)).toHaveLength(0);
+  });
+
+  it('a call already going on when the line is paused finishes normally', async () => {
+    const { db, s, post, deferred } = await setup();
+    await post({ type: 'assistant-request', ...base });
+    await db.update(businesses).set({ phonePausedAt: new Date() });
+    const r = await (await post({ type: 'tool-calls', ...base, toolCallList: [{ id: 't1', function: { name: 'book', arguments: { serviceId: s.cut.id, staffId: s.sarah.id, startsAt: '2027-01-05T10:00:00.000Z', name: 'Jane Doe' } } }] })).json();
+    expect(r.results[0].error).toBeUndefined();
+    await post(end('vc-1'));
+    for (const fn of deferred) await fn();
+    expect(await db.select().from(calls)).toMatchObject([{ status: 'ended', outcome: 'booked', summaryStatus: 'done', durationSeconds: 120 }]);
+  });
+
+  it('a failed payment does not stop the phone', async () => {
+    const { db, s, post } = await setup();
+    const then = new Date('2026-12-01T10:00:00Z');
+    await db.insert(invoices).values({ businessId: s.biz.id, businessName: 'x', providerInvoiceId: 'i', status: 'failed', totalPence: 1, issuedAt: then, firstFailedAt: then, lastEventAt: then });
+    expect((await (await post({ type: 'assistant-request', ...base })).json()).assistant).toBeTruthy();
   });
 });

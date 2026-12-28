@@ -3,9 +3,9 @@ import { eq } from 'drizzle-orm';
 import bcrypt from 'bcryptjs';
 import { createTestDb } from '@/test/db';
 import { seedSalon } from '@/test/fixtures';
-import { services, staffHours, staffServices, users, openingHours } from '@/db/schema';
+import { businesses, services, staffHours, staffServices, users, openingHours } from '@/db/schema';
 import {
-  createBusiness, upsertService, upsertStaff, setOpeningHours, addClosure, removeClosure, setFaqs, createUser, updateBusiness,
+  createBusiness, upsertService, upsertStaff, setOpeningHours, addClosure, removeClosure, setFaqs, createUser, updateBusiness, setPhonePaused,
 } from './setup';
 import { ForbiddenError, NotFoundError } from './errors';
 import { ValidationError } from './setup';
@@ -170,4 +170,16 @@ describe('data protection settings', () => {
       .toMatchObject({ handlesHealth: true, agreementSignedOn: '2027-01-04', dpiaDoneOn: null });
     await expect(updateBusiness(db, founder, biz.id, { privacyLinkedOn: '2027-02-30' })).rejects.toThrow('Enter a real date');
   });
+});
+
+it('only the founder can pause the phone line, and pausing twice keeps the first time', async () => {
+  const db = await createTestDb();
+  const { biz } = await seedSalon(db);
+  const first = new Date('2027-01-04T10:00:00Z');
+  await expect(setPhonePaused(db, ownerOf(biz.id), biz.id, true, first)).rejects.toBeInstanceOf(ForbiddenError);
+  await setPhonePaused(db, founder, biz.id, true, first);
+  await setPhonePaused(db, founder, biz.id, true, new Date('2027-01-05T10:00:00Z'));
+  expect((await db.select().from(businesses))[0].phonePausedAt).toEqual(first);
+  await setPhonePaused(db, founder, biz.id, false, first);
+  expect((await db.select().from(businesses))[0].phonePausedAt).toBeNull();
 });

@@ -1,4 +1,4 @@
-import { and, eq, inArray, like, ne, or } from 'drizzle-orm';
+import { and, eq, inArray, like, ne, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import bcrypt from 'bcryptjs';
 import type { Db } from '@/db/client';
@@ -118,6 +118,14 @@ export async function updateBusiness(db: Db, actor: SessionUser, businessId: str
   const [b] = await db.update(businesses).set(patch).where(eq(businesses.id, businessId)).returning();
   if (!b) throw new NotFoundError();
   return b;
+}
+
+/** Stops or restarts the phone line. Nothing else is affected: not the plan, the calendar or the reminders. */
+export async function setPhonePaused(db: Db, actor: SessionUser, businessId: string, paused: boolean, now: Date): Promise<void> {
+  founderOnly(actor);
+  const [b] = await db.update(businesses).set({ phonePausedAt: paused ? sql`coalesce(${businesses.phonePausedAt}, ${now.toISOString()}::timestamptz)` : null })
+    .where(eq(businesses.id, businessId)).returning({ id: businesses.id });
+  if (!b) throw new NotFoundError();
 }
 
 const serviceInput = z.object({

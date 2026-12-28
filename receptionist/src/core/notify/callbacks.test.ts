@@ -256,3 +256,24 @@ describe('two runs at once, and bad rows', () => {
     expect((await rows()).find((r) => r.phone === '+447700900555')).toMatchObject({ status: 'queued', dueAt: at('2027-01-05T09:00:00Z') });
   });
 });
+
+describe('while the phone line is stopped', () => {
+  it('nobody is rung: the owner is asked to', async () => {
+    await queueFor(MON10);
+    await db.update(businesses).set({ phonePausedAt: MON10 });
+    const d = new FakeDialler();
+    expect(await start(d, plus(MON10, 10))).toBe(0);
+    expect(d.dialled).toEqual([]);
+    expect((await rows())[0]).toMatchObject({ status: 'cancelled', reason: 'Phone line paused' });
+    expect(await db.select().from(inboxItems)).toHaveLength(1);
+    expect(await queueFor(plus(MON10, 60), { fromNumber: '+447700900555' })).toBeNull();
+  });
+
+  it('a business that has closed is not asked to do anything', async () => {
+    await queueFor(MON10);
+    await db.update(businesses).set({ closedAt: MON10 });
+    expect(await start(new FakeDialler(), plus(MON10, 10))).toBe(0);
+    expect((await rows())[0]).toMatchObject({ status: 'cancelled', reason: 'The business has closed' });
+    expect(await db.select().from(inboxItems)).toHaveLength(0);
+  });
+});

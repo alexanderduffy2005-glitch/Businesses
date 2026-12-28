@@ -27,7 +27,10 @@ export default async function BusinessLayout({ children, params }: { children: R
           <SignOut />
         </div>
       </nav>
-      <main className="main">{children}</main>
+      <main className="main">
+        {business.phonePausedAt && !business.closedAt && <p className="banner" role="status">Your phone line is paused, so callers can&apos;t get through. Please get in touch with us to restart it.</p>}
+        {children}
+      </main>
     </div>
   );
 }
