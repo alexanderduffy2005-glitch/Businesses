@@ -65,7 +65,7 @@ function* recordings(store: RecordingStore, rows: CallRow[]): Generator<ExportFi
   }
 }
 
-const bookingRows = (db: Db, businessId: string) => db.select({ b: bookings, client: clients.name, phone: clients.phone, service: services.name, staffName: staff.name })
+const bookingRows = (db: Db) => db.select({ b: bookings, client: clients.name, phone: clients.phone, service: services.name, staffName: staff.name })
   .from(bookings).innerJoin(clients, eq(clients.id, bookings.clientId)).innerJoin(services, eq(services.id, bookings.serviceId)).innerJoin(staff, eq(staff.id, bookings.staffId));
 
 const bookingData = (r: Awaited<ReturnType<typeof bookingRows>>[number]) => ({
@@ -115,7 +115,7 @@ export async function clientFiles(db: Db, store: RecordingStore, user: SessionUs
     .where(and(eq(clients.id, clientId), eq(clients.businessId, businessId), ne(clients.phone, DELETED)));
   if (!row) throw new NotFoundError();
   const { c, business } = row;
-  const theirs = await bookingRows(db, businessId).where(and(eq(bookings.businessId, businessId), eq(bookings.clientId, c.id))).orderBy(asc(bookings.startsAt));
+  const theirs = await bookingRows(db).where(and(eq(bookings.businessId, businessId), eq(bookings.clientId, c.id))).orderBy(asc(bookings.startsAt));
   const all = await callsOf(db, businessId, c);
   const own = all.filter((x) => (x.clientId === c.id && (x.fromNumber === c.phone || x.fromNumber === 'withheld')) || (!x.clientId && x.fromNumber === c.phone));
   const others = new Set(all.filter((x) => !own.includes(x)).map((x) => x.id));
@@ -157,7 +157,7 @@ export async function businessFiles(db: Db, store: RecordingStore, user: Session
   const [business] = UUID.test(businessId) ? await db.select().from(businesses).where(eq(businesses.id, businessId)) : [];
   if (!business) throw new NotFoundError();
   const people = await db.select().from(clients).where(and(eq(clients.businessId, businessId), ne(clients.phone, DELETED))).orderBy(asc(clients.name));
-  const diary = await bookingRows(db, businessId).where(eq(bookings.businessId, businessId)).orderBy(asc(bookings.startsAt));
+  const diary = await bookingRows(db).where(eq(bookings.businessId, businessId)).orderBy(asc(bookings.startsAt));
   const rang = await db.select().from(calls).where(eq(calls.businessId, businessId)).orderBy(asc(calls.startedAt));
   const sent = await db.select().from(messages).where(and(eq(messages.businessId, businessId), eq(messages.audience, 'client'))).orderBy(asc(messages.createdAt));
   const inbox = await db.select().from(inboxItems).where(eq(inboxItems.businessId, businessId)).orderBy(asc(inboxItems.createdAt));

@@ -51,7 +51,7 @@ describe('the minute-by-minute run', () => {
   it('takes a finished call all the way to its messages, once', async () => {
     await bookedCall();
     expect(await runTick(deps())).toEqual({
-      stuckCalls: 0, jobSheets: 1, recordings: 1, events: 2, reminders: 0, reports: 1, sent: 3, failed: 0, skipped: 1, callBacks: 0, billing: 0, extras: 0, errors: [],
+      stuckCalls: 0, jobSheets: 1, recordings: 1, events: 2, reminders: 0, reports: 1, sent: 3, failed: 0, skipped: 1, callBacks: 0, billing: 0, extras: 0, cleanedUp: 0, errors: [],
     });
     expect(await runTick(deps())).toMatchObject({ events: 0, sent: 0, skipped: 0 });
   });
@@ -64,6 +64,15 @@ describe('the minute-by-minute run', () => {
     const r = await runTick(deps({ payments: () => { throw new Error('Live payments are not available yet'); } }));
     expect(r).toMatchObject({ billing: 2, extras: 0, errors: ['extras'], sent: 3, recordings: 1 });
     expect(await runTick(deps())).toMatchObject({ billing: 0, extras: 1, errors: [] });
+  });
+
+  it('clears out old recordings once a night', async () => {
+    const deleted: string[] = [];
+    const store = { put: async () => {}, get: async () => null, delete: async (k: string) => { deleted.push(k); } };
+    const old = await addCall(db, s.biz.id, s.emma.id, { startedAt: new Date('2026-09-01T10:00:00Z'), recordingPath: 'x.mp3' });
+    expect(await runTick(deps({ store }))).toMatchObject({ cleanedUp: 1, errors: [] });
+    expect(await runTick(deps({ store }))).toMatchObject({ cleanedUp: 0 });
+    expect(deleted).toEqual([`${old.id}.mp3`]);
   });
 
   it('a job sheet that cannot be written yet does not hold up the client', async () => {

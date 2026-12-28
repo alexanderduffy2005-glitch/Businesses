@@ -3,6 +3,7 @@ import type { Db } from '@/db/client';
 import { queueBillingNotices } from '../billing/notices';
 import type { Payments } from '../billing/payments';
 import { closePeriods, rollPeriods, sendExtras } from '../billing/periods';
+import { cleanUpIfDue } from '../privacy/retention';
 import { read, type Now } from '../run';
 import { checkSecret } from '../secret';
 import { voiceModel } from '../voice/agent-config';
@@ -21,6 +22,8 @@ export type TickResult = {
   sent: number; failed: number; skipped: number; callBacks: number;
   /** Billing months started or added up, and emails about them. */
   billing: number; extras: number;
+  /** Things removed by the nightly clean-up. */
+  cleanedUp: number;
   /** The parts that failed; the rest still ran. */
   errors: string[];
 };
@@ -57,7 +60,8 @@ export async function runTick(d: TickDeps): Promise<TickResult> {
   if (jobSheets) await send();
   const extras = await part('extras', () => sendExtras(db, d.payments(), at()), 0);
   const recordings = await part('recordings', () => retryMissingRecordings(db, d.store, d.fetchFn, { now: at() }), 0);
-  return { stuckCalls, jobSheets, recordings, reminders, reports, ...messages, callBacks, billing, extras, errors };
+  const cleanedUp = await part('cleanedUp', () => cleanUpIfDue(db, d.store, at()), 0);
+  return { stuckCalls, jobSheets, recordings, reminders, reports, ...messages, callBacks, billing, extras, cleanedUp, errors };
 }
 
 /** POST /api/notify with "Authorization: Bearer <NOTIFY_SECRET>": runs once, and answers 500 if any part failed. */
