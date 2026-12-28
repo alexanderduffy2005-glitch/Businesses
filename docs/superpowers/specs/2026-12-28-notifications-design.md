@@ -1,6 +1,6 @@
 # Plan 3: Emails, texts and call-backs: Design
 
-Status: draft for approval · 2026-12-28 · builds on `2026-12-18-ai-receptionist-design.md` (the "main design") and `2026-12-20-voice-agent-design.md` (Plan 2).
+Status: approved · 2026-12-28 · builds on `2026-12-18-ai-receptionist-design.md` (the "main design") and `2026-12-20-voice-agent-design.md` (Plan 2).
 
 Items marked **(my call)** were filled in by the designer, not asked for by the founder.
 
