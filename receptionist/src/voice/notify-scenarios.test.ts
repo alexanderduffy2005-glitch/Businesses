@@ -33,7 +33,7 @@ beforeEach(() => {
 });
 afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); fail.createBooking = false; });
 
-const store = { put: async () => {}, get: async () => null };
+const store = { put: async () => {}, get: async () => null, delete: async () => {} };
 const fetchFn = (async () => new Response(new Uint8Array([1]))) as typeof fetch;
 
 async function world() {

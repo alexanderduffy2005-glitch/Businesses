@@ -36,7 +36,7 @@ beforeEach(async () => {
 afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); fail.events = false; });
 
 const deps = (over: Partial<TickDeps> = {}): TickDeps => ({
-  db, now, writer: new BasicJobSheetWriter(), store: { put: async () => {}, get: async () => null },
+  db, now, writer: new BasicJobSheetWriter(), store: { put: async () => {}, get: async () => null, delete: async () => {} },
   fetchFn: (async () => new Response(new Uint8Array([1]))) as typeof fetch, senders: testSenders(), payments: getPayments, ...over,
 });
 /** A call that booked Jane in, ended, with its job sheet still to write. */

@@ -149,7 +149,7 @@ export async function summariseCall(db: Db, callId: string, writer: JobSheetWrit
   } catch (e) {
     console.error(`job sheet for call ${callId} failed`, e);
     if (claimed.attempts >= MAX_SUMMARY_ATTEMPTS) return storePlainSheet(db, claimed);
-    await db.update(calls).set({ summaryStatus: 'failed', summaryClaimedAt: null }).where(eq(calls.id, callId));
+    await db.update(calls).set({ summaryStatus: 'failed', summaryClaimedAt: null }).where(and(eq(calls.id, callId), eq(calls.summaryStatus, 'pending')));
     return 'failed';
   }
 }

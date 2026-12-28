@@ -1,5 +1,5 @@
 /** A call's record from the moment it rings to the end-of-call report. */
-import { and, eq, lt, sql } from 'drizzle-orm';
+import { and, eq, isNull, lt, sql } from 'drizzle-orm';
 import type { Db } from '@/db/client';
 import { businesses, calls, clients, inboxItems, type CallAction, type CallRow } from '@/db/schema';
 import type { CallOutcome } from '../calls';
@@ -48,7 +48,7 @@ export async function startCall(db: Db, e: CallStart): Promise<ActiveCall | null
 export const getActiveCall = (db: Db, e: CallStart) => startCall(db, e);
 
 export async function recordAction(db: Db, callId: string, a: CallAction): Promise<void> {
-  await db.update(calls).set({ actions: sql`${calls.actions} || ${JSON.stringify([a])}::jsonb` }).where(eq(calls.id, callId));
+  await db.update(calls).set({ actions: sql`${calls.actions} || ${JSON.stringify([a])}::jsonb` }).where(and(eq(calls.id, callId), isNull(calls.erasedAt)));
 }
 
 const PRIORITY: [CallAction['kind'], CallOutcome][] = [
@@ -97,6 +97,7 @@ export async function endCall(db: Db, e: CallEnd): Promise<{ call: CallRow; firs
   };
   return db.transaction(async (tx) => {
     const [row] = await tx.select().from(calls).where(eq(calls.id, active.call.id)).for('update');
+    if (row.erasedAt) return { call: row, firstEnd: false };
     if (row.status !== 'ended') return { call: await finish(tx as unknown as Db, row, ending), firstEnd: true };
     if (row.endedReason !== NO_REPORT) return { call: row, firstEnd: false };
     // The call was closed for want of a report, and here it is: keep what was said. The owner has already been told of the call.

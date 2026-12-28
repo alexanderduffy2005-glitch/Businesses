@@ -1,5 +1,5 @@
 /** Call recordings, copied from the phone service into our own storage after each call. */
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { and, asc, desc, eq, gt, isNotNull, isNull, sql } from 'drizzle-orm';
 import type { Db } from '@/db/client';
@@ -8,7 +8,14 @@ import { can, resolveBusinessId, type SessionUser } from '../access';
 import { NotFoundError } from '../errors';
 import { each } from '../run';
 
-export interface RecordingStore { put(key: string, data: Uint8Array): Promise<void>; get(key: string): Promise<Uint8Array | null> }
+export interface RecordingStore {
+  put(key: string, data: Uint8Array): Promise<void>;
+  get(key: string): Promise<Uint8Array | null>;
+  /** Fine if there is nothing to delete. */
+  delete(key: string): Promise<void>;
+}
+
+export const recordingKey = (callId: string) => `${callId}.mp3`;
 
 const SAFE_KEY = /^[A-Za-z0-9_-]+\.mp3$/;
 
@@ -24,6 +31,10 @@ export class LocalRecordingStore implements RecordingStore {
     if (!SAFE_KEY.test(key)) return null;
     try { return new Uint8Array(await readFile(path.join(this.dir, key))); } catch { return null; }
   }
+  async delete(key: string) {
+    if (!SAFE_KEY.test(key)) throw new Error('Bad recording key');
+    await rm(path.join(this.dir, key), { force: true });
+  }
 }
 
 export const recordingsDir = () => process.env.RECORDINGS_DIR || '.data/recordings';
@@ -35,10 +46,11 @@ export async function copyRecording(db: Db, callId: string, url: string, store: 
   try {
     const res = await fetchFn(url, { signal: AbortSignal.timeout(timeoutMs) });
     if (!res.ok) throw new Error(`download returned ${res.status}`);
-    const key = `${callId}.mp3`;
+    const key = recordingKey(callId);
     await store.put(key, new Uint8Array(await res.arrayBuffer()));
-    await db.update(calls).set({ recordingPath: key }).where(eq(calls.id, callId));
-    return true;
+    const kept = await db.update(calls).set({ recordingPath: key }).where(and(eq(calls.id, callId), isNull(calls.erasedAt))).returning({ id: calls.id });
+    if (!kept.length) await store.delete(key); // the caller was deleted while it downloaded
+    return kept.length > 0;
   } catch (e) {
     console.error(`recording for call ${callId} not copied`, e);
     await db.update(calls).set({ recordingAttempts: sql`${calls.recordingAttempts} + 1` }).where(eq(calls.id, callId));

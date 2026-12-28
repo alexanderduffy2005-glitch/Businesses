@@ -129,7 +129,7 @@ export async function handleVoice(req: Request, deps: VoiceDeps): Promise<Respon
     const results = [];
     for (const c of e.calls) {
       let r: ActionResult;
-      if (!active) r = { ok: false, error: NOT_SET_UP };
+      if (!active || active.call.erasedAt) r = { ok: false, error: NOT_SET_UP };
       else {
         // Vapi resends a request it thinks failed; answer a tool call it already made without running it again.
         const before = await previousResult(db, active.call.id, c.id);

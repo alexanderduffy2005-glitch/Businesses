@@ -59,7 +59,7 @@ describe('recordings', () => {
     const c = await addCall(db, s.biz.id, null, { recordingUrl: 'https://r.test/a.mp3' });
     await addCall(db, s.biz.id, null, { recordingUrl: null });
     const put: string[] = [];
-    const store = { put: async (k: string) => { put.push(k); }, get: async () => null };
+    const store = { put: async (k: string) => { put.push(k); }, get: async () => null, delete: async () => {} };
     const ok = (async () => new Response(new Uint8Array([1]))) as unknown as typeof fetch;
     expect(await retryMissingRecordings(db, store, ok)).toBe(1);
     expect(put).toEqual([`${c.id}.mp3`]);
@@ -80,7 +80,7 @@ describe('recordings that will not download', () => {
     const now = new Date('2027-01-04T10:00:00Z');
     const dead = await addCall(db, s.biz.id, null, { recordingUrl: 'https://r.test/dead.mp3', startedAt: new Date('2027-01-04T09:30:00Z') });
     const good = await addCall(db, s.biz.id, null, { recordingUrl: 'https://r.test/good.mp3', startedAt: new Date('2027-01-04T09:00:00Z') });
-    const st = { put: async () => {}, get: async () => null };
+    const st = { put: async () => {}, get: async () => null, delete: async () => {} };
     const tried: string[] = [];
     const fetchFn = ((u: string, init?: RequestInit) => { tried.push(u); return u.includes('dead') ? hangs(u, init) : Promise.resolve(new Response(new Uint8Array([1]))); }) as typeof fetch;
     const opts = { now, timeoutMs: 20, budgetMs: 10 };

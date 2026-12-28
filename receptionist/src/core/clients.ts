@@ -1,10 +1,13 @@
-import { and, eq, or, ilike, desc } from 'drizzle-orm';
+import { and, eq, ne, or, ilike, desc } from 'drizzle-orm';
 import type { Db } from '@/db/client';
 import { clients, bookings, calls, services, staff, type Client } from '@/db/schema';
 import { normaliseUkPhone } from './phone';
 import { z } from 'zod';
 import { NotFoundError } from './errors';
 import { ValidationError } from './setup';
+
+/** The phone number and name of the one client who stands in for everyone deleted from a business. */
+export const DELETED = 'deleted', DELETED_NAME = 'Deleted client';
 
 export type ClientInput = {
   phone: string; name: string; email?: string | null; address?: string | null; notes?: string | null;
@@ -50,7 +53,7 @@ export async function setClientEmail(db: Db, businessId: string, clientId: strin
   if (!/^[0-9a-f-]{36}$/i.test(clientId)) throw new NotFoundError();
   const email = input.trim() || null;
   if (email && !isEmail(email)) throw new ValidationError("That email address doesn't look right");
-  const [row] = await db.update(clients).set({ email }).where(and(eq(clients.id, clientId), eq(clients.businessId, businessId))).returning();
+  const [row] = await db.update(clients).set({ email }).where(and(eq(clients.id, clientId), eq(clients.businessId, businessId), ne(clients.phone, DELETED))).returning();
   if (!row) throw new NotFoundError();
   return row;
 }
@@ -61,12 +64,12 @@ export async function searchClients(db: Db, businessId: string, query: string): 
   const match = q
     ? or(ilike(clients.name, `%${q}%`), digits.length >= 3 ? ilike(clients.phone, `%${digits.replace(/^0/, '')}%`) : undefined)
     : undefined;
-  return db.select().from(clients).where(and(eq(clients.businessId, businessId), match)).orderBy(clients.name).limit(50);
+  return db.select().from(clients).where(and(eq(clients.businessId, businessId), ne(clients.phone, DELETED), match)).orderBy(clients.name).limit(50);
 }
 
 export async function getClientDetail(db: Db, businessId: string, clientId: string) {
   if (!/^[0-9a-f-]{36}$/i.test(clientId)) throw new NotFoundError();
-  const [client] = await db.select().from(clients).where(and(eq(clients.id, clientId), eq(clients.businessId, businessId)));
+  const [client] = await db.select().from(clients).where(and(eq(clients.id, clientId), eq(clients.businessId, businessId), ne(clients.phone, DELETED)));
   if (!client) throw new NotFoundError();
   const clientBookings = await db.select({
     id: bookings.id, startsAt: bookings.startsAt, endsAt: bookings.endsAt, status: bookings.status,

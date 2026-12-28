@@ -1,6 +1,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { createTestDb } from '@/test/db';
+import { findText } from '@/test/find-text';
 import { seedSalon } from '@/test/fixtures';
 import { businesses, calls, inboxItems, invoices } from '@/db/schema';
 import { BasicJobSheetWriter } from '@/core/voice/job-sheet';
@@ -53,7 +54,7 @@ describe('handleVoice', () => {
     const s = await seedSalon(db);
     await db.update(businesses).set({ phoneNumber: NUMBER }).where(eq(businesses.id, s.biz.id));
     const deferred: (() => Promise<void>)[] = [];
-    const store: RecordingStore = { put: async () => {}, get: async () => null };
+    const store: RecordingStore = { put: async () => {}, get: async () => null, delete: async () => {} };
     const deps = { db, now: () => new Date('2027-01-04T08:00:00Z'), writer: new BasicJobSheetWriter(), store,
       fetchFn: (async () => new Response(new Uint8Array([1]))) as typeof fetch, defer: (fn: () => Promise<void>) => { deferred.push(fn); } };
     const post = (message: object, secret: string | null = SECRET) => handleVoice(new Request('https://app.test/api/voice/vapi', {
@@ -149,5 +150,17 @@ describe('handleVoice', () => {
     const then = new Date('2026-12-01T10:00:00Z');
     await db.insert(invoices).values({ businessId: s.biz.id, businessName: 'x', providerInvoiceId: 'i', status: 'failed', totalPence: 1, issuedAt: then, firstFailedAt: then, lastEventAt: then });
     expect((await (await post({ type: 'assistant-request', ...base })).json()).assistant).toBeTruthy();
+  });
+
+  it('a late tool call on a call whose caller has been deleted does nothing', async () => {
+    const { db, post } = await setup();
+    await post({ type: 'assistant-request', ...base });
+    await db.update(calls).set({ status: 'ended', erasedAt: new Date(), fromNumber: 'deleted' });
+    const r = await (await post({ type: 'tool-calls', ...base, toolCallList: [{ id: 't1', function: { name: 'take_message', arguments: { name: 'Jane Doe', message: 'Ring me' } } }] })).json();
+    expect(r.results[0].error).toBeTruthy();
+    await post(end('vc-1'));
+    expect(await findText(db, 'Jane')).toEqual([]);
+    expect(await db.select().from(calls)).toMatchObject([{ toolResults: {}, transcript: null, fromNumber: 'deleted' }]);
+    expect(await db.select().from(inboxItems)).toHaveLength(0);
   });
 });
