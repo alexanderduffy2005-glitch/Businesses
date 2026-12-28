@@ -1,6 +1,6 @@
 # Plan 5: Going Live — Design
 
-**Status:** waiting for the founder's approval.
+**Status:** approved by the founder on 28 December 2026.
 **Builds on:** `2026-12-18-ai-receptionist-design.md` and Plans 1–4.
 
 "Decided" means the founder said so. "My call" means the builder chose it and the founder can change it. "To check" means a supplier has to confirm it, and says what depends on the answer.
