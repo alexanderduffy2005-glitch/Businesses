@@ -1,5 +1,6 @@
 'use client';
 import { useActionState, useState } from 'react';
+import Link from 'next/link';
 import { loginAction } from './actions';
 
 export function LoginForm({ next }: { next: string }) {
@@ -16,6 +17,7 @@ export function LoginForm({ next }: { next: string }) {
       {state?.needCode && <label>Code from your phone app, or a backup code<input id="code" name="code" autoComplete="one-time-code" required autoFocus /></label>}
       {state?.message && <p className="error" role="alert">{state.message}</p>}
       <button className="primary" type="submit" disabled={pending}>{pending ? 'Signing in…' : 'Sign in'}</button>
+      <Link href="/login/forgot">Forgotten your password?</Link>
     </form>
   );
 }

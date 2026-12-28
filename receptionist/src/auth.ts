@@ -2,6 +2,7 @@ import NextAuth, { CredentialsSignin } from 'next-auth';
 import Credentials from 'next-auth/providers/credentials';
 import { getDb } from '@/db';
 import { checkLogin } from '@/core/login';
+import { requestIp } from '@/lib/request-ip';
 
 /** Says why a sign-in was refused, for the login page to put into words. */
 class Refused extends CredentialsSignin {
@@ -18,7 +19,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     Credentials({
       credentials: { email: {}, password: {}, code: {} },
       async authorize(c, request) {
-        const ip = request?.headers?.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
+        const ip = requestIp(request?.headers);
         const r = await checkLogin(await getDb(), { email: String(c?.email ?? ''), password: String(c?.password ?? ''), code: String(c?.code ?? ''), ip }, new Date());
         if (!r.ok) throw new Refused(r.why);
         return { id: r.user.id, sv: r.user.sessionVersion };
