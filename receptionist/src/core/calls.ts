@@ -16,7 +16,7 @@ export async function listCalls(db: Db, businessId: string, q: { outcome?: CallO
   const page = Math.max(1, q.page ?? 1);
   const where = and(eq(calls.businessId, businessId), q.outcome ? eq(calls.outcome, q.outcome) : undefined);
   const rows = await db.select({
-    id: calls.id, startedAt: calls.startedAt, fromNumber: calls.fromNumber, outcome: calls.outcome,
+    id: calls.id, direction: calls.direction, startedAt: calls.startedAt, fromNumber: calls.fromNumber, outcome: calls.outcome,
     durationSeconds: calls.durationSeconds, clientId: calls.clientId, clientName: clients.name,
   }).from(calls).leftJoin(clients, eq(clients.id, calls.clientId))
     .where(where).orderBy(desc(calls.startedAt)).limit(PAGE).offset((page - 1) * PAGE);

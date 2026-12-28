@@ -2,6 +2,7 @@ import { notFound } from 'next/navigation';
 import { requireBusiness, orNotFound } from '@/lib/session';
 import { getBooking } from '@/core/tenant';
 import { can } from '@/core/access';
+import { bookingMessages, clientNotice } from '@/core/notify/view';
 import { CalendarScreen, readParams, type CalendarParams } from '@/components/calendar/CalendarScreen';
 import { BookingPanel } from '@/components/booking/BookingPanel';
 import { RescheduleForm } from '@/components/booking/RescheduleForm';
@@ -28,6 +29,8 @@ export default async function BookingPage({ params, searchParams }: Props) {
       jobSheet: d.call.jobSheet, summaryStatus: d.call.summaryStatus },
     callHidden: !can(user, 'viewCalls') && !!d.call,
     callerAnswers: can(user, 'viewCalls') ? d.booking.callerAnswers : {},
+    messages: await bookingMessages(db, user, business.id, d.booking.id),
+    clientNotice: clientNotice(d.client, d.booking.startsAt <= new Date()),
     previousVisits: d.previousVisits, lastVisit: d.lastVisit,
   };
   const settings = await getSettings(db, business.id);

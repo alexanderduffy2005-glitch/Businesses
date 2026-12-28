@@ -96,3 +96,9 @@ th { font-size: 13px; color: var(--mute); font-weight: 600; }
 .details dt { font-weight: 600; }
 .details dt::after { content: ':'; }
 .details dd { margin: 0; }
+
+/* Messages */
+.messages { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
+.messages li { display: grid; gap: 2px; }
+.message-text { margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--panel); border-radius: 8px; padding: 8px 10px; }
+.note.problem { color: var(--coral); font-weight: 600; }

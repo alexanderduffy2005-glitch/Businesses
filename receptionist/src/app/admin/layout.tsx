@@ -9,6 +9,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       <nav className="side" aria-label="Admin">
         <div className="brand">Receptionist admin</div>
         <Link href="/admin">Businesses</Link>
+        <Link href="/admin/outbox">Test outbox</Link>
         <div className="foot">{user.name}<SignOut /></div>
       </nav>
       <main className="main">{children}</main>

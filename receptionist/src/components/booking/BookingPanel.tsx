@@ -4,6 +4,8 @@ import { useState, useTransition } from 'react';
 import Link from 'next/link';
 import type { JobSheet as Sheet, TranscriptLine } from '@/db/schema';
 import { JobSheet, Answers } from '@/components/calls/JobSheet';
+import type { MessageView } from '@/core/notify/view';
+import { Messages } from './Messages';
 import { formatDay, formatTime, formatDateTime, formatShortDate } from '@/core/time';
 
 export type PanelBooking = {
@@ -19,6 +21,10 @@ export type PanelBooking = {
   callerAnswers: Record<string, string>;
   /** True when this viewer may not see call details (staff logins). */
   callHidden?: boolean;
+  /** What has been sent about this booking. */
+  messages: MessageView[];
+  /** How the client will hear about a cancellation. */
+  clientNotice: string;
   previousVisits: number;
   lastVisit: { startsAt: Date; serviceName: string } | null;
 };
@@ -65,7 +71,7 @@ export function BookingPanel({ booking: b, cancel, saveNotes, closeHref, resched
       </div>
       {confirming && (
         <div className="card" role="alertdialog" aria-label="Confirm cancellation" style={{ borderColor: 'var(--coral)' }}>
-          <p style={{ marginTop: 0 }}>Cancel this booking? The client will be told by text and email.</p>
+          <p style={{ marginTop: 0 }}>Cancel this booking? {b.clientNotice}</p>
           <div className="row">
             <button type="button" className="danger confirm" disabled={pending} onClick={() => start(() => cancel())}>Yes, cancel it</button>
             <button type="button" onClick={() => setConfirming(false)}>Keep it</button>
@@ -99,6 +105,7 @@ export function BookingPanel({ booking: b, cancel, saveNotes, closeHref, resched
       )}
 
       <hr style={{ border: 0, borderTop: '1px solid var(--line)', width: '100%' }} />
+      <Messages messages={b.messages} />
       <p style={{ margin: 0 }}><strong>History:</strong> {history}</p>
       <label>
         Your notes
