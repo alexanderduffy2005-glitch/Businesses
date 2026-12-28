@@ -14,7 +14,8 @@ import { displayPhone, isUkMobile } from '../phone';
 import { formatDateTime, localDate } from '../time';
 import { emailBody, smsText, type EmailPart } from './format';
 import { bookingIdsOf } from './queue';
-import { atUk } from './timing';
+import { reportWords, weeklyReport } from './report';
+import { REMINDER_ENDS, atUk } from './timing';
 import type { Content, MessageKind, Rendered } from './types';
 
 class Skip extends Error {}
@@ -22,8 +23,6 @@ const CHANGED = 'The booking has changed since';
 const PASSED = 'The booking time has passed';
 const GONE = 'No longer exists';
 const OFF = 'Switched off';
-/** A reminder not sent by this hour (UK) is dropped: it is too late in the evening to be useful. */
-const REMINDER_ENDS = 20;
 
 type Job = { booking: Booking; client: Client; service: string; staff: Staff };
 /** What a message says: its first sentence, what follows, an ending that is never cut from a text, and the email's body. */
@@ -210,6 +209,13 @@ async function ownerCall(c: Ctx): Promise<Words> {
   };
 }
 
+async function ownerWeekly(c: Ctx): Promise<Words> {
+  const report = await weeklyReport(c.db, c.business.id, (c.m.data as { weekStart: string }).weekStart);
+  const words = reportWords(report, `${c.baseUrl}/b/${c.business.slug}/calls`);
+  if (!words) throw new Skip('Nothing happened that week');
+  return words;
+}
+
 // ---- Putting it together
 
 function address(c: Ctx, to: { mobile: string | null; email: string | null }): string {
@@ -233,9 +239,10 @@ async function compose(c: Ctx): Promise<Content> {
     const r = await staffWords(c);
     [to, words] = [address(c, r.to), r.words];
   } else {
-    if (!b.notificationPrefs[m.channel]) throw new Skip(OFF);
+    const weekly = m.kind === 'owner.weekly';
+    if (!b.notificationPrefs[weekly ? 'weeklyReport' : m.channel]) throw new Skip(OFF);
     to = address(c, { mobile: b.notifyMobile, email: b.notifyEmail });
-    words = await ownerCall(c);
+    words = weekly ? await ownerWeekly(c) : await ownerCall(c);
   }
   const from = { to, fromName: oneLine(b.name), replyTo: b.notifyEmail };
   if (m.channel === 'sms') return { ...from, subject: null, text: smsText([`${words.head}.`, words.after].filter(Boolean).join(' '), words.tail), html: null };

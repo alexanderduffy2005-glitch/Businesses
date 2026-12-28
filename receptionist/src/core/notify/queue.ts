@@ -3,6 +3,7 @@ import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import type { Db } from '@/db/client';
 import { bookings, businesses, calls, clients, messages, outbox, staff, type CallRow, type Staff } from '@/db/schema';
 import { isUkMobile } from '../phone';
+import { queueCallback } from './callbacks';
 import { textDueAt } from './timing';
 import type { MessageKind } from './types';
 
@@ -78,6 +79,7 @@ async function callSummarised(tx: Db, e: Event, now: Date) {
     .where(and(eq(calls.id, e.payload.callId as string), eq(calls.businessId, e.businessId)));
   if (!row) return;
   const { call, business } = row;
+  await queueCallback(tx, call, now); // before the owner's messages, which say whether we will ring back
   const ids = bookingIdsOf(call);
   const changed = ids.length ? await tx.select().from(bookings).where(and(eq(bookings.businessId, e.businessId), inArray(bookings.id, ids))) : [];
   const first = changed.find((b) => b.id === ids[0]);

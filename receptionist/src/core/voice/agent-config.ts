@@ -62,7 +62,12 @@ const RULES = [
   'When the caller has what they need, say goodbye and end the call yourself.',
 ];
 
-export function buildSystemPrompt(st: Settings, now: Date): string {
+const CALL_BACK_RULES = [
+  'You are ringing this person back because they rang earlier and hung up. Do not say what the earlier call was about unless they do: someone else may have answered.',
+  'If you reach voicemail, hang up without leaving a message.',
+];
+
+export function buildSystemPrompt(st: Settings, now: Date, callBack = false): string {
   const b = st.business;
   const day = new Intl.DateTimeFormat('en-GB', { timeZone: TIMEZONE, dateStyle: 'full', timeStyle: 'short' }).format(now);
   const active = st.services.filter((x) => x.active);
@@ -78,7 +83,7 @@ export function buildSystemPrompt(st: Settings, now: Date): string {
     `You are ${b.agentName}, the receptionist answering the phone for ${b.name}.`,
     `It is now ${day} (UK time).`,
     '',
-    ...RULES.map((r) => `RULE: ${r}`),
+    ...[...RULES, ...(callBack ? CALL_BACK_RULES : [])].map((r) => `RULE: ${r}`),
     '',
     'Services (id, length, price):',
     ...active.map((x) => `- ${x.name} (id ${x.id}), ${x.durationMinutes} min, ${x.priceText || 'price on request'}. Staff: ${staffFor(x.id).join(', ') || 'none'}`),
@@ -114,16 +119,20 @@ function greeting(own: string | null, name: string, agentName: string) {
   return /record/i.test(own) ? own : `${own.trim()} Just so you know, calls are recorded.`;
 }
 
-export function buildAssistant(st: Settings, now: Date, opts: { serverUrl: string; secret: string; model: string }): AssistantConfig {
+/** What someone hears when we ring them back. */
+const callBackGreeting = (kind: 'just-now' | 'earlier', name: string, agentName: string) =>
+  `Hi, this is ${agentName} from ${name}. ${kind === 'just-now' ? 'We got cut off a moment ago' : 'You rang us earlier'}, so I'm ringing you back. Just so you know, calls are recorded. How can I help?`;
+
+export function buildAssistant(st: Settings, now: Date, opts: { serverUrl: string; secret: string; model: string; callBack?: 'just-now' | 'earlier' }): AssistantConfig {
   const b = st.business;
   const server = { url: opts.serverUrl, headers: { 'x-vapi-secret': opts.secret } as { 'x-vapi-secret': string } };
   return {
     name: `${b.name} receptionist`.slice(0, 40),
-    firstMessage: greeting(b.greeting, b.name, b.agentName),
+    firstMessage: opts.callBack ? callBackGreeting(opts.callBack, b.name, b.agentName) : greeting(b.greeting, b.name, b.agentName),
     model: {
       provider: 'anthropic',
       model: opts.model,
-      messages: [{ role: 'system', content: buildSystemPrompt(st, now) }],
+      messages: [{ role: 'system', content: buildSystemPrompt(st, now, !!opts.callBack) }],
       tools: toolDefinitions().map((t) => ({ type: 'function', function: t, server })),
     },
     voice: { provider: '11labs', voiceId: b.voiceId || DEFAULT_VOICE_ID },

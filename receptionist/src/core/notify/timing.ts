@@ -3,6 +3,8 @@ import { addDays, localDate, localDateTime } from '../time';
 
 const HOUR = 3600_000;
 const QUIET_FROM = 21, QUIET_TO = 7;
+/** Reminders go out between these hours, the day before. Later than that is too late in the evening to be useful. */
+export const REMINDER_STARTS = 10, REMINDER_ENDS = 20;
 
 /** Minutes to wait after each failed send; after the last, the message has failed. */
 export const RETRY_MINUTES = [1, 5, 15, 40];

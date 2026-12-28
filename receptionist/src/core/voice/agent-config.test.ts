@@ -56,4 +56,19 @@ describe('agent instructions', () => {
     expect(tools.map((t) => t.name)).toEqual([...TOOL_NAMES]);
     for (const t of tools) expect((t.parameters as { additionalProperties: boolean }).additionalProperties).toBe(false);
   });
+
+  it('ringing someone back: says so, still mentions recording, and keeps the earlier call private', async () => {
+    const { db, s } = await setup();
+    await db.update(businesses).set({ greeting: 'Hello, Salon here.' }).where(eq(businesses.id, s.biz.id));
+    const opts = { serverUrl: 'https://x.test', secret: 'sh', model: 'm' };
+    const st = await getSettings(db, s.biz.id);
+    const soon = buildAssistant(st, now, { ...opts, callBack: 'just-now' });
+    expect(soon.firstMessage).toBe(`Hi, this is Sophie from ${s.biz.name}. We got cut off a moment ago, so I'm ringing you back. Just so you know, calls are recorded. How can I help?`);
+    expect(buildAssistant(st, now, { ...opts, callBack: 'earlier' }).firstMessage)
+      .toBe(`Hi, this is Sophie from ${s.biz.name}. You rang us earlier, so I'm ringing you back. Just so you know, calls are recorded. How can I help?`);
+    const prompt = soon.model.messages[0].content;
+    expect(prompt).toContain('RULE: You are ringing this person back because they rang earlier and hung up. Do not say what the earlier call was about unless they do: someone else may have answered.');
+    expect(prompt).toContain('RULE: If you reach voicemail, hang up without leaving a message.');
+    expect(buildAssistant(st, now, opts).model.messages[0].content).not.toContain('voicemail');
+  });
 });
