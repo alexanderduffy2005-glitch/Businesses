@@ -60,7 +60,7 @@ async function play({ db, s }: World, name: string, startedAt = NOW) {
   await Promise.all(deferred);
 }
 const tick = async (x: World, now: Date, senders: Senders = testSenders()) => {
-  const r = await runTick({ db: x.db, now, writer: new BasicJobSheetWriter(), store, fetchFn, senders, payments: getPayments });
+  const r = await runTick({ db: x.db, now, writer: new BasicJobSheetWriter(), store: () => store, fetchFn, senders: () => senders, payments: getPayments });
   expect(r.errors).toEqual([]);
 };
 const sent = async (x: World) => (await x.db.select().from(messages)).map((m) => `${m.audience} ${m.channel} ${m.kind} ${m.status}`).sort();

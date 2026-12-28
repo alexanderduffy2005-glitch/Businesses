@@ -2,8 +2,9 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { createTestDb } from '@/test/db';
 import { seedSalon, addBooking, addCall, addPlan } from '@/test/fixtures';
-import { businesses, calls, clients, messages } from '@/db/schema';
+import { businesses, calls, clients, messages, users } from '@/db/schema';
 import type { Db } from '@/db/client';
+import { health } from '../health';
 import { startCall, endCall } from '../voice/call-lifecycle';
 import { runAction } from '../voice/actions';
 import { BasicJobSheetWriter } from '../voice/job-sheet';
@@ -37,8 +38,8 @@ beforeEach(async () => {
 afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); fail.events = false; });
 
 const deps = (over: Partial<TickDeps> = {}): TickDeps => ({
-  db, now, writer: new BasicJobSheetWriter(), store: fakeStore({ put: async () => {}, get: async () => null, delete: async () => {} }),
-  fetchFn: (async () => new Response(new Uint8Array([1]))) as typeof fetch, senders: testSenders(), payments: getPayments, ...over,
+  db, now, writer: new BasicJobSheetWriter(), store: () => fakeStore({ put: async () => {}, get: async () => null, delete: async () => {} }),
+  fetchFn: (async () => new Response(new Uint8Array([1]))) as typeof fetch, senders: testSenders, payments: getPayments, ...over,
 });
 /** A call that booked Jane in, ended, with its job sheet still to write. */
 async function bookedCall() {
@@ -52,7 +53,7 @@ describe('the minute-by-minute run', () => {
   it('takes a finished call all the way to its messages, once', async () => {
     await bookedCall();
     expect(await runTick(deps())).toEqual({
-      stuckCalls: 0, jobSheets: 1, recordings: 1, events: 2, reminders: 0, reports: 1, sent: 3, failed: 0, skipped: 1, callBacks: 0, billing: 0, extras: 0, cleanedUp: 0, errors: [],
+      stuckCalls: 0, jobSheets: 1, recordings: 1, events: 2, reminders: 0, reports: 1, sent: 3, failed: 0, skipped: 1, callBacks: 0, billing: 0, extras: 0, cleanedUp: 0, alerts: 0, errors: [],
     });
     expect(await runTick(deps())).toMatchObject({ events: 0, sent: 0, skipped: 0 });
   });
@@ -71,8 +72,8 @@ describe('the minute-by-minute run', () => {
     const deleted: string[] = [];
     const store = fakeStore({ put: async () => {}, get: async () => null, delete: async (k: string) => { deleted.push(k); } });
     const old = await addCall(db, s.biz.id, s.emma.id, { startedAt: new Date('2026-09-01T10:00:00Z'), recordingPath: 'x.mp3' });
-    expect(await runTick(deps({ store }))).toMatchObject({ cleanedUp: 1, errors: [] });
-    expect(await runTick(deps({ store }))).toMatchObject({ cleanedUp: 0 });
+    expect(await runTick(deps({ store: () => store }))).toMatchObject({ cleanedUp: 1, errors: [] });
+    expect(await runTick(deps({ store: () => store }))).toMatchObject({ cleanedUp: 0 });
     expect(deleted).toEqual([`${old.id}.mp3`]);
   });
 
@@ -138,5 +139,28 @@ describe('slow work', () => {
     await bookedCall();
     void runTick(deps({ fetchFn: () => new Promise(() => {}) }));
     await vi.waitFor(async () => expect((await db.select().from(messages)).filter((m) => m.status === 'sent')).toHaveLength(3), { timeout: 5000 });
+  });
+});
+
+describe('when something is set up wrongly', () => {
+  it('messages switched wrongly do not stop the parts that send nothing, and nothing waiting is lost', async () => {
+    await bookedCall();
+    const wrong = () => { throw new Error('MESSAGING_MODE must be test or live'); };
+    expect(await runTick(deps({ senders: wrong }))).toMatchObject({ errors: ['messages'], jobSheets: 1, recordings: 1, events: 2, sent: 0 });
+    expect(await runTick(deps())).toMatchObject({ sent: 3, errors: [] });
+  });
+  it('a recording store that cannot be opened stops only recordings', async () => {
+    await bookedCall();
+    expect(await runTick(deps({ store: () => { throw new Error('SUPABASE_URL is not set'); } }))).toMatchObject({ sent: 3, errors: ['recordings', 'cleanedUp'] });
+  });
+  it('notes each run, and tells the founder after three failures', async () => {
+    await db.insert(users).values({ email: 'me@example.com', name: 'Me', role: 'founder', passwordHash: 'x' });
+    const bad = deps({ payments: () => { throw new Error('no'); }, store: () => { throw new Error('no'); } });
+    expect((await runTick(bad)).alerts).toBe(0);
+    expect(await health(db, now)).toEqual({ ok: true, why: [] });
+    await runTick(bad);
+    expect((await runTick(bad)).alerts).toBe(0);
+    expect((await runTick(bad)).alerts).toBeGreaterThan(0);
+    expect((await runTick(bad)).alerts).toBe(0);
   });
 });

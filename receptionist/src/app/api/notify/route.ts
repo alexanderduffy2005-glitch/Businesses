@@ -11,7 +11,7 @@ export const maxDuration = 300;
 /** Call this every minute to send what is due. */
 export async function POST(req: Request) {
   return handleNotify(req, async () => ({
-    db: await getDb(), now: () => new Date(), writer: defaultWriter(), store: getStore(), fetchFn: fetch, senders: getSenders(), payments: getPayments,
+    db: await getDb(), now: () => new Date(), writer: defaultWriter(), store: getStore, fetchFn: fetch, senders: getSenders, payments: getPayments,
   }));
 }
 

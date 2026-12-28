@@ -24,8 +24,8 @@ async function direct(): Promise<() => Promise<TickResult>> {
   if (process.env.DATABASE_URL?.startsWith('pglite:')) {
     console.log('Note: the built-in test database can only be open in one program. If the app is running, use --url http://localhost:3000 instead.');
   }
-  const db = await connect(), senders = getSenders(), writer = defaultWriter(), store = getStore();
-  return () => runTick({ db, now: () => new Date(), writer, store, fetchFn: fetch, senders, payments: getPayments });
+  const db = await connect(), writer = defaultWriter();
+  return () => runTick({ db, now: () => new Date(), writer, store: getStore, fetchFn: fetch, senders: getSenders, payments: getPayments });
 }
 
 function report(r: TickResult) {
