@@ -12,6 +12,7 @@ import { ValidationError } from '../setup';
 import { formatDateTime } from '../time';
 import { recordingKey, type RecordingStore } from '../voice/recordings';
 import { logAccess } from './access-log';
+import { noteDeletion } from './deletion-list';
 import { sameName } from './names';
 
 export { sameName };
@@ -160,7 +161,9 @@ export async function eraseClient(db: Db, store: RecordingStore, actor: SessionU
   if (!client) throw new NotFoundError();
   if (!sameName(typedName, client.name)) throw new ValidationError("Type the client's name to confirm");
 
-  await eraseCalls(db, store, businessId, await readyToErase(db, businessId, client, now), now);
+  const callIds = await readyToErase(db, businessId, client, now);
+  await noteDeletion(store, { at: now.toISOString(), businessId, callIds, clientId });
+  await eraseCalls(db, store, businessId, callIds, now);
 
   await db.transaction(async (t) => {
     const tx = t as unknown as Db;
@@ -188,6 +191,8 @@ export async function eraseCaller(db: Db, store: RecordingStore, actor: SessionU
     eq(calls.businessId, businessId), withheld ? eq(calls.id, callId) : eq(calls.fromNumber, call.fromNumber), // even one where they booked for someone else
   ));
   if (theirs.some((c) => c.status === 'in_progress')) throw new ValidationError(ON_THE_PHONE);
-  await eraseCalls(db, store, businessId, theirs.map((c) => c.id), now);
+  const callIds = theirs.map((c) => c.id);
+  await noteDeletion(store, { at: now.toISOString(), businessId, callIds });
+  await eraseCalls(db, store, businessId, callIds, now);
   await logAccess(db, actor, businessId, 'caller.deleted', callId, now);
 }

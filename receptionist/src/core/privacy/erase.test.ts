@@ -42,7 +42,7 @@ beforeEach(async () => {
 });
 afterEach(async () => { await rm(dir, { recursive: true }); vi.restoreAllMocks(); });
 
-const files = () => readdir(dir);
+const files = async () => (await readdir(dir)).filter((f) => f.endsWith('.mp3'));
 const record = async (callId: string) => { await store.put(`${callId}.mp3`, new Uint8Array([1])); await db.update(calls).set({ recordingPath: `${callId}.mp3` }).where(eq(calls.id, callId)); };
 const erase = (typed = 'Emma Clarke') => eraseClient(db, store, owner, s.biz.id, s.emma.id, typed, NOW);
 const TRACES = ['Emma', '7700900123', 'emma@example.com', 'Oak Lane', 'scalp'];

@@ -135,7 +135,7 @@ describe('after 30 days', () => {
     expect(await biz()).toBeTruthy();
     expect((await runCleanUp(db, store, night('2027-02-04'))).businesses).toBe(1);
     expect(await findText(db, s.biz.id)).toEqual([]);
-    expect([...files.keys()]).toEqual([`${theirs.id}.mp3`]);
+    expect([...files.keys()].filter((f) => f.endsWith('.mp3'))).toEqual([`${theirs.id}.mp3`]);
     expect(await db.select().from(invoices)).toMatchObject([{ businessId: null, businessName: 'Salon salon', status: 'paid', totalPence: 9900 }]);
     expect(await db.select().from(users)).toHaveLength(0);
     expect(await db.select().from(staff)).toHaveLength(2);
@@ -151,7 +151,7 @@ describe('after 30 days', () => {
     expect(await biz()).toBeTruthy();
     broken = false;
     expect((await runCleanUp(db, store, night('2027-02-05'))).businesses).toBe(1);
-    expect(files.size).toBe(0);
+    expect([...files.keys()].filter((f) => f.endsWith('.mp3'))).toEqual([]);
   });
 
   it("news about a closed business's last bill is still kept", async () => {

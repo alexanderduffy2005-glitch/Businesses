@@ -15,9 +15,18 @@ afterEach(async () => { await Promise.all(open.splice(0).map((c) => c.close()));
 
 /** A fresh, fully migrated in-memory Postgres for one test (a copy of the one global-setup.ts migrates). */
 export async function createTestDb(): Promise<Db> {
-  const client = new PGlite({ loadDataDir: await (template ??= load()) });
+  return openDb(await (template ??= load()));
+}
+
+function openDb(loadDataDir: Blob): Db {
+  const client = new PGlite({ loadDataDir });
   open.push(client);
   return drizzle(client, { schema }) as unknown as Db;
+}
+
+/** A second database holding what this one holds now, like a restored backup. */
+export async function copyDb(db: Db): Promise<Db> {
+  return openDb(await (db as unknown as { $client: PGlite }).$client.dumpDataDir('none'));
 }
 
 /** Makes every write to one row fail, to show that a bad row cannot hold up the others. */

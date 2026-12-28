@@ -14,7 +14,8 @@
     "typecheck": "tsc --noEmit",
     "summaries:retry": "tsx scripts/retry-summaries.ts",
     "sim-call": "tsx scripts/sim-call.ts",
-    "notify": "tsx scripts/notify.ts"
+    "notify": "tsx scripts/notify.ts",
+    "after-restore": "tsx scripts/after-restore.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.23.0",

@@ -12,6 +12,7 @@ import { ValidationError, founderOnly } from '../setup';
 import { addDays, localDate, localDateTime } from '../time';
 import { recordingKey, type RecordingStore } from '../voice/recordings';
 import { KEEP_DAYS, deletedOn } from './dates';
+import { noteDeletion } from './deletion-list';
 import { sameName } from './names';
 
 export { deletedOn };
@@ -69,6 +70,10 @@ export async function removeClosed(db: Db, store: RecordingStore, now: Date): Pr
   const before = localDateTime(addDays(localDate(now), -KEEP_DAYS));
   const rows = await db.select({ id: businesses.id }).from(businesses).where(lt(businesses.closedAt, before));
   let n = 0;
-  await each('removing business', rows, async ({ id }) => { await removeBusiness(db, store, id); n++; });
+  await each('removing business', rows, async ({ id }) => {
+    await noteDeletion(store, { at: now.toISOString(), businessId: id, callIds: [], wholeBusiness: true });
+    await removeBusiness(db, store, id);
+    n++;
+  });
   return n;
 }
