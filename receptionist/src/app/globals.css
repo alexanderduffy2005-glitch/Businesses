@@ -43,6 +43,7 @@ th { font-size: 13px; color: var(--mute); font-weight: 600; }
 .side a { color: #fff; text-decoration: none; padding: 10px 12px; border-radius: 10px; font-weight: 500; }
 .side a[aria-current="page"], .side a:hover { background: var(--green-2); }
 .side .foot { margin-top: auto; font-size: 13px; color: var(--lime); padding: 0 8px; }
+.side .foot a { padding: 0; color: var(--lime); }
 .side .foot button { background: transparent; color: #fff; border-color: #ffffff55; min-height: 34px; padding: 4px 10px; margin-top: 8px; }
 .main { padding: 24px; min-width: 0; }
 @media (max-width: 760px) {
@@ -109,5 +110,9 @@ th { font-size: 13px; color: var(--mute); font-weight: 600; }
 .notice { max-width: 680px; margin: 0 auto; padding: 40px 20px 64px; line-height: 1.6; }
 .notice h2 { margin: 28px 0 6px; }
 .notice p { margin: 0 0 10px; }
+.people { list-style: none; margin: 0 0 16px; padding: 0; display: grid; gap: 12px; }
+.people li { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; border-bottom: 1px solid var(--line); padding-bottom: 12px; }
+.people li > span { flex: 1 1 240px; }
+.codes { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, max-content); gap: 6px 28px; font-size: 18px; }
 .checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

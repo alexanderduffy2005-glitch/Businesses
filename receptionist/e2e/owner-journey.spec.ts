@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { codeAt } from '../src/core/two-step';
 import { playScenario } from '../src/voice/sim';
 import { scenarios } from '../src/voice/scenarios';
 
@@ -253,4 +254,46 @@ test('anyone can read the privacy page', async ({ page }) => {
   await expect(page.getByText('answered by an AI assistant', { exact: false })).toBeVisible();
   await expect(page.getByText('Recordings are deleted after 90 days.')).toBeVisible();
   expect((await page.goto('/privacy/no-such-business'))?.status()).toBe(404);
+});
+
+test('two-step sign-in: set up, signed out, and back in with a code', async ({ page }) => {
+  const code = (secret: string, ahead = 0) => codeAt(secret, Math.floor(Date.now() / 30_000) + ahead);
+  await login(page, 'other@example.com', 'other-pass');
+  await page.getByRole('link', { name: 'Security' }).click();
+  await page.getByRole('button', { name: 'Set up' }).click();
+  await expect(page.getByRole('img', { name: 'Code to scan' })).toBeVisible();
+  const secret = (await page.getByTestId('secret').textContent())!;
+  await page.getByLabel('Code from the app').fill('000000');
+  await page.getByRole('button', { name: 'Turn on' }).click();
+  await expect(page.getByText("That code isn't right", { exact: false })).toBeVisible();
+  await page.getByLabel('Code from the app').fill(code(secret));
+  await page.getByRole('button', { name: 'Turn on' }).click();
+  await expect(page.getByRole('list', { name: 'Backup codes' }).getByRole('listitem')).toHaveCount(10);
+  const backup = (await page.getByRole('list', { name: 'Backup codes' }).getByRole('listitem').first().textContent())!;
+  await page.getByLabel('I have saved them').check();
+  await page.getByRole('link', { name: 'Carry on' }).click();
+  await expect(page).toHaveURL(/calendar/);
+  await page.getByRole('button', { name: 'Sign out' }).click();
+
+  await login(page, 'other@example.com', 'other-pass', false);
+  await page.getByLabel('Code from your phone app').fill(code(secret, 1));
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page).toHaveURL(/calendar/);
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await login(page, 'other@example.com', 'other-pass', false);
+  await page.getByLabel('Code from your phone app').fill(backup);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page).toHaveURL(/calendar/);
+});
+
+test('removing a login signs that person out at once', async ({ page, browser }) => {
+  const staff = await (await browser.newContext()).newPage();
+  await login(staff, 'staff@example.com', 'staff-pass');
+  await login(page, 'founder@example.com', 'founder-pass');
+  await page.getByRole('link', { name: 'Demo Salon' }).click();
+  page.on('dialog', (d) => d.accept());
+  await page.getByRole('listitem', { name: 'Sam (staff)' }).getByRole('button', { name: 'Remove' }).click();
+  await expect(page.getByRole('listitem', { name: 'Sam (staff)' })).toHaveCount(0);
+  await staff.reload();
+  await expect(staff).toHaveURL(/\/login/);
 });

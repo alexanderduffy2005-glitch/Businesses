@@ -1,7 +1,8 @@
+import { ActionButton } from '@/components/ActionButton';
 import { ActionForm } from '@/components/ActionForm';
 import {
   saveBusinessAction, saveNotificationsAction, saveServiceAction, saveStaffAction, saveOpeningHoursAction,
-  addClosureAction, removeClosureAction, saveFaqsAction, createUserAction, savePhoneAction, savePrivacyAction,
+  addClosureAction, removeClosureAction, saveFaqsAction, createUserAction, savePhoneAction, savePrivacyAction, removeUserAction, setUserRoleAction,
 } from '@/lib/settings-actions';
 import { MAX_CALLER_QUESTIONS } from '@/lib/settings-forms';
 import type { Settings } from '@/core/settings';
@@ -222,7 +223,17 @@ export function SettingsForms({ s, founder }: Props) {
       {founder && (
         <section className="card" id="users">
           <h2>Logins</h2>
-          <ul>{s.users.map((u) => <li key={u.id}>{u.name} · {u.email} · {u.role}</li>)}</ul>
+          <ul className="people">
+            {s.users.map((u) => (
+              <li key={u.id} aria-label={u.name}>
+                <span>{u.name} · {u.email}{u.twoStepOnAt && ' · two-step on'}</span>
+                <ActionForm key={u.role} action={setUserRoleAction.bind(null, id, u.id)} submitLabel="Change" className="row">
+                  <label>Role<select id={`role-${u.id}`} name="role" defaultValue={u.role}><option value="owner">Owner</option><option value="staff">Staff</option></select></label>
+                </ActionForm>
+                <ActionButton action={removeUserAction.bind(null, id, u.id)} className="danger" confirm={`Remove ${u.name}'s login? They will be signed out at once.`}>Remove</ActionButton>
+              </li>
+            ))}
+          </ul>
           <ActionForm action={bind(createUserAction) as never} submitLabel="Create login" resetOnSuccess>
             <div className="row">
               <label>Name<input id="user-name" name="name" required /></label>

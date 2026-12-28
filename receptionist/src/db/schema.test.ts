@@ -1,7 +1,10 @@
-import { sql } from 'drizzle-orm';
+import { sql, type SQL } from 'drizzle-orm';
 import { describe, it, expect } from 'vitest';
 import { createTestDb } from '@/test/db';
+import type { Db } from '@/db/client';
 import { businesses, clients } from '@/db/schema';
+
+const rows = async (db: Db, q: SQL) => ((await db.execute(q)) as unknown as { rows: unknown[] }).rows;
 
 describe('schema', () => {
   it('rejects a duplicate client phone within one business but allows it across businesses', async () => {
@@ -20,9 +23,9 @@ describe('schema', () => {
 
   it('every table is closed to the public way in', async () => {
     const db = await createTestDb();
-    const r = await db.execute(sql`select relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
+    const open = await rows(db, sql`select relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
       where n.nspname = 'public' and c.relkind = 'r' and not c.relrowsecurity`);
-    expect(r.rows).toEqual([]);
+    expect(open).toEqual([]);
   });
 
   it('an outsider sees nothing, even if someone lets them at the tables', async () => {
@@ -32,8 +35,8 @@ describe('schema', () => {
     await db.execute(sql`create role anon`);
     await db.execute(sql`grant select on all tables in schema public to anon`);
     await db.execute(sql`set role anon`);
-    expect((await db.execute(sql`select * from clients`)).rows).toEqual([]);
+    expect(await rows(db, sql`select * from clients`)).toEqual([]);
     await db.execute(sql`reset role`);
-    expect((await db.execute(sql`select * from clients`)).rows).toHaveLength(1);
+    expect(await rows(db, sql`select * from clients`)).toHaveLength(1);
   });
 });

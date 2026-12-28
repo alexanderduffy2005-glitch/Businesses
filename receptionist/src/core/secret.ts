@@ -6,3 +6,10 @@ export function checkSecret(sent: string | null, secret: string | undefined): bo
   const a = Buffer.from(sent), b = Buffer.from(secret);
   return a.length === b.length && timingSafeEqual(a, b);
 }
+
+/** The key that signs sessions; other keys are made from it. */
+export function authSecret(): string {
+  const s = process.env.AUTH_SECRET;
+  if (!s) throw new Error('AUTH_SECRET is not set');
+  return s;
+}

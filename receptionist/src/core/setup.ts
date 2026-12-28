@@ -246,3 +246,22 @@ export async function createUser(
   }).returning({ id: users.id, email: users.email, name: users.name, role: users.role, businessId: users.businessId });
   return row;
 }
+
+const loginOf = (businessId: string, userId: string) => {
+  if (!/^[0-9a-f-]{36}$/i.test(userId)) throw new NotFoundError();
+  return and(eq(users.id, userId), eq(users.businessId, businessId)); // never the founder's: it belongs to no business
+};
+
+/** Removes a login. Whoever is using it is signed out at once. */
+export async function removeUser(db: Db, actor: SessionUser, businessId: string, userId: string): Promise<void> {
+  founderOnly(actor);
+  const done = await db.delete(users).where(loginOf(businessId, userId)).returning({ id: users.id });
+  if (!done.length) throw new NotFoundError();
+}
+
+/** Changes what a login may do. They have to sign in again. */
+export async function setUserRole(db: Db, actor: SessionUser, businessId: string, userId: string, role: 'owner' | 'staff'): Promise<void> {
+  founderOnly(actor);
+  const done = await db.update(users).set({ role, sessionVersion: sql`${users.sessionVersion} + 1` }).where(loginOf(businessId, userId)).returning({ id: users.id });
+  if (!done.length) throw new NotFoundError();
+}

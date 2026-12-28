@@ -57,7 +57,7 @@ npm run db:migrate
 ```
 
 ```bash
-npx tsx scripts/create-founder.ts you@yourcompany.co.uk "a-long-password" "Your Name"
+FOUNDER_PASSWORD="a-long-password" npx tsx scripts/create-founder.ts you@yourcompany.co.uk "Your Name"
 ```
 
 Then sign in, create a business under **Businesses**, and add its opening hours, services, staff and an owner login.

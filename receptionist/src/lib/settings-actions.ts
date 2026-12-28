@@ -4,7 +4,7 @@ import { redirect } from 'next/navigation';
 import { getDb } from '@/db';
 import { getSessionUser, requireFounder } from '@/lib/session';
 import {
-  createBusiness, updateBusiness, upsertService, upsertStaff, setOpeningHours, addClosure, removeClosure, setFaqs, createUser, setPhonePaused,
+  createBusiness, updateBusiness, upsertService, upsertStaff, setOpeningHours, addClosure, removeClosure, setFaqs, createUser, removeUser, setUserRole, setPhonePaused,
   ValidationError,
 } from '@/core/setup';
 import { ForbiddenError, NotFoundError } from '@/core/errors';
@@ -125,6 +125,16 @@ export async function createUserAction(businessId: string, _: FormState, f: Form
   return run(async () => createUser(await getDb(), user, {
     email: str(f, 'email'), name: str(f, 'name'), role: str(f, 'role') === 'staff' ? 'staff' : 'owner', businessId, password: str(f, 'password'),
   }), 'User created');
+}
+
+export async function removeUserAction(businessId: string, userId: string): Promise<FormState> {
+  const user = await getSessionUser();
+  return run(async () => removeUser(await getDb(), user, businessId, userId), 'Login removed');
+}
+
+export async function setUserRoleAction(businessId: string, userId: string, _: FormState, f: FormData): Promise<FormState> {
+  const user = await getSessionUser();
+  return run(async () => setUserRole(await getDb(), user, businessId, userId, str(f, 'role') === 'owner' ? 'owner' : 'staff'), 'Saved. They need to sign in again');
 }
 
 export async function pausePhoneAction(businessId: string, paused: boolean): Promise<FormState> {
