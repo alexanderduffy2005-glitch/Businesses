@@ -14,6 +14,12 @@ export async function getSessionUser(): Promise<SessionUser> {
   return { id: u.id, role: u.role, businessId: u.businessId ?? null, name: u.name ?? undefined };
 }
 
+/** The signed-in user for an API route, or null. */
+export async function apiUser(): Promise<SessionUser | null> {
+  const u = (await auth())?.user as SessionUser | undefined;
+  return u?.id && u.role ? { id: u.id, role: u.role, businessId: u.businessId ?? null } : null;
+}
+
 /** The signed-in user and the business named by the URL slug, or a 404 if they may not see it. */
 export async function requireBusiness(slug: string): Promise<{ user: SessionUser; business: Business; db: Awaited<ReturnType<typeof getDb>> }> {
   const user = await getSessionUser();

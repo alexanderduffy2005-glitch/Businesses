@@ -1,5 +1,8 @@
 import { notFound } from 'next/navigation';
 import { can } from '@/core/access';
+import { ConfirmDelete } from '@/components/ConfirmDelete';
+import { DELETED } from '@/core/clients';
+import { deleteCallerAction } from '@/lib/privacy-actions';
 import Link from 'next/link';
 import { requireBusiness, orNotFound } from '@/lib/session';
 import { getCall, outcomeLabel } from '@/core/calls';
@@ -32,6 +35,12 @@ export default async function CallPage({ params }: { params: Promise<{ businessS
         <Transcript lines={c.transcript} />
         {c.recordingPath && <audio controls preload="none" src={`/api/recordings/${c.id}`} style={{ width: '100%' }} />}
       </section>
+      {can(user, 'managePersonalData') && !c.clientId && c.fromNumber !== DELETED && <section className="card stack">
+        <h2>Their data</h2>
+        <ConfirmDelete action={deleteCallerAction.bind(null, business.slug, c.id)} expected="delete" label="Type delete to confirm" button="Delete this caller">
+          {c.fromNumber === 'withheld' ? 'This removes the recording, transcript and messages from this call for good.' : 'This removes the number, recordings, transcripts and messages from every call they have made, for good.'} It can&apos;t be undone.
+        </ConfirmDelete>
+      </section>}
     </div>
   );
 }

@@ -10,15 +10,14 @@ import { DELETED, DELETED_NAME } from '../clients';
 import { ForbiddenError, NotFoundError } from '../errors';
 import { ValidationError } from '../setup';
 import { formatDateTime } from '../time';
-import { logAccess } from './access-log';
 import { recordingKey, type RecordingStore } from '../voice/recordings';
+import { logAccess } from './access-log';
+import { sameName } from './names';
+
+export { sameName };
 
 const ON_THE_PHONE = 'They are on the phone now. Try again when the call has ended.';
 const UUID = /^[0-9a-f-]{36}$/i;
-
-const plain = (s: string) => s.replace(/[’‘]/g, "'").replace(/\s+/g, ' ').trim().toLowerCase();
-/** Whether two names match, whatever their capitals, spacing and style of apostrophe. */
-export const sameName = (a: string, b: string): boolean => plain(a) !== '' && plain(a) === plain(b);
 
 function allowed(actor: SessionUser, businessId: string) {
   if (!can(actor, 'managePersonalData')) throw new ForbiddenError();
@@ -56,15 +55,15 @@ export async function eraseCalls(db: Db, store: RecordingStore, businessId: stri
 type Person = { id: string; phone: string };
 
 /** Calls linked to the client, from their number, or that made or changed one of their bookings from any phone; not those already blank. */
-const callsOf = (db: Db, businessId: string, c: Person) => {
+export const callsOf = (db: Db, businessId: string, c: Person) => {
   const theirs = and(eq(bookings.businessId, businessId), eq(bookings.clientId, c.id));
-  return db.select({ id: calls.id, status: calls.status }).from(calls).where(and(eq(calls.businessId, businessId), ne(calls.fromNumber, DELETED), or(
+  return db.select().from(calls).where(and(eq(calls.businessId, businessId), ne(calls.fromNumber, DELETED), or(
     eq(calls.clientId, c.id), eq(calls.fromNumber, c.phone),
     exists(db.select({ id: bookings.id }).from(bookings).where(and(theirs, or(
       eq(bookings.callId, calls.id),
       sql`exists (select 1 from jsonb_array_elements(${calls.actions}) a where a->>'bookingId' = ${bookings.id}::text)`,
     )))),
-  )));
+  ))).orderBy(calls.startedAt);
 };
 
 async function refuseIfRinging(db: Db, businessId: string, phone: string) {

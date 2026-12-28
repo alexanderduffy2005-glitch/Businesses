@@ -5,6 +5,8 @@ import { outcomeLabel } from '@/core/calls';
 import { can } from '@/core/access';
 import { logAccess } from '@/core/privacy/access-log';
 import { ActionForm } from '@/components/ActionForm';
+import { ConfirmDelete } from '@/components/ConfirmDelete';
+import { deleteClientAction } from '@/lib/privacy-actions';
 import { saveClientEmailAction } from '../../calendar/actions';
 import { formatDateTime } from '@/core/time';
 import { Transcript, ukPhone } from '@/components/calls/CallDetail';
@@ -58,6 +60,14 @@ export default async function ClientPage({ params }: { params: Promise<{ busines
             <Transcript lines={c.transcript} />
           </article>
         ))}
+      </section>}
+      {can(user, 'managePersonalData') && <section className="card stack">
+        <h2>Their data</h2>
+        <p style={{ margin: 0 }}><a className="btn" href={`/api/export/client/${d.client.id}`} download>Download their data</a></p>
+        <p className="note" style={{ margin: 0 }}>Everything held about them in one file, for when they ask for a copy. Read it before you send it on.</p>
+        <ConfirmDelete action={deleteClientAction.bind(null, business.slug, d.client.id)} expected={d.client.name} label={`Type ${d.client.name} to confirm`} button="Delete this client">
+          This removes their details, recordings, transcripts and messages for good. Past bookings stay in the calendar as &ldquo;Deleted client&rdquo;. It can&apos;t be undone.
+        </ConfirmDelete>
       </section>}
     </div>
   );
