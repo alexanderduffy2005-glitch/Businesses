@@ -1,6 +1,6 @@
 # Plan 4: Billing and Data Protection — Design
 
-**Status:** waiting for the founder's approval.
+**Status:** approved by the founder on 28 December 2026.
 **Builds on:** `2026-12-18-ai-receptionist-design.md` (§8 data, §11 billing, §12 roles) and Plans 1–3.
 
 ## 1. What this is for
