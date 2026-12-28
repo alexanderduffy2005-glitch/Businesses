@@ -1,10 +1,11 @@
 /** Our own record of each billing month: when it runs, at what price, and what it came to. */
-import { and, desc, eq, inArray, isNull, lte, ne } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, lte, ne, sql } from 'drizzle-orm';
 import type { Db } from '@/db/client';
 import { billingPeriods, calls, subscriptions, type BillingPeriod, type Subscription } from '@/db/schema';
 import { each } from '../run';
 import { addDays, localDate } from '../time';
-import { addMonths } from './dates';
+import { addMonths, dateRange } from './dates';
+import { perMinute } from './money';
 import { startedIn, toMinutes, usedSeconds } from './usage';
 
 const prices = (s: Subscription) => ({ monthlyPence: s.monthlyPence, includedMinutes: s.includedMinutes, extraPence: s.extraPence });
@@ -20,6 +21,20 @@ export async function lastPeriod(db: Db, subscriptionId: string): Promise<Billin
   const [p] = await db.select().from(billingPeriods).where(eq(billingPeriods.subscriptionId, subscriptionId)).orderBy(desc(billingPeriods.startsOn)).limit(1);
   return p;
 }
+
+/** The business's plan, or its last one if that has ended. */
+export async function latestSubscription(db: Db, businessId: string): Promise<Subscription | undefined> {
+  const [s] = await db.select().from(subscriptions).where(eq(subscriptions.businessId, businessId))
+    .orderBy(sql`${subscriptions.status} = 'ended'`, desc(subscriptions.createdAt)).limit(1);
+  return s;
+}
+
+/** Names one month's extra minutes on a bill, so they are never added twice. */
+export const extrasKey = (periodId: string) => `extras:${periodId}`;
+
+/** "42 extra minutes, 1–31 January, at 25p". */
+export const extrasText = (p: BillingPeriod) =>
+  `${p.extraMinutes} extra minute${p.extraMinutes === 1 ? '' : 's'}, ${dateRange(p.startsOn, p.endsOn)}, at ${perMinute(p.extraPence)}`;
 
 /** The card has been entered: the trial starts, or the first paid month if there is none. Does nothing the second time. */
 export async function startSubscription(db: Db, subscriptionId: string, on: string): Promise<void> {
