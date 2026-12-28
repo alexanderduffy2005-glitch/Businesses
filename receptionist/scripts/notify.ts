@@ -24,7 +24,7 @@ async function direct(): Promise<() => Promise<TickResult>> {
     console.log('Note: the built-in test database can only be open in one program. If the app is running, use --url http://localhost:3000 instead.');
   }
   const db = await connect(), senders = getSenders(), writer = defaultWriter(), store = new LocalRecordingStore(recordingsDir());
-  return () => runTick({ db, now: new Date(), writer, store, fetchFn: fetch, senders });
+  return () => runTick({ db, now: () => new Date(), writer, store, fetchFn: fetch, senders });
 }
 
 function report(r: TickResult) {

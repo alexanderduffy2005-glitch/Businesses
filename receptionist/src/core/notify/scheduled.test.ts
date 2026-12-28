@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { createTestDb } from '@/test/db';
+import { breakRow, createTestDb } from '@/test/db';
 import { seedSalon, addBooking } from '@/test/fixtures';
 import { bookings, businesses, clients, messages } from '@/db/schema';
 import type { Db } from '@/db/client';
@@ -88,5 +88,14 @@ describe('weekly reports', () => {
     expect(await queueWeeklyReports(db, at('2027-01-04T08:00:00Z'))).toBe(0);
     await setup({ notificationPrefs: { sms: true, email: true, weeklyReport: false } });
     expect(await queueWeeklyReports(db, at('2027-01-04T08:00:00Z'))).toBe(0);
+  });
+});
+
+describe('one bad row', () => {
+  it('does not stop the other reminders or reports', async () => {
+    const bad = await addBooking(db, s, TUE10, { timeSetAt: LAST_WEEK });
+    await addBooking(db, s, at('2027-01-05T13:00:00Z'), { timeSetAt: LAST_WEEK });
+    await breakRow(db, 'messages', 'booking_id', bad.id);
+    expect(await queueReminders(db, at('2027-01-04T10:00:00Z'))).toBe(2);
   });
 });

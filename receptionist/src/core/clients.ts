@@ -2,14 +2,21 @@ import { and, eq, or, ilike, desc } from 'drizzle-orm';
 import type { Db } from '@/db/client';
 import { clients, bookings, calls, services, staff, type Client } from '@/db/schema';
 import { normaliseUkPhone } from './phone';
+import { z } from 'zod';
 import { NotFoundError } from './errors';
+import { ValidationError } from './setup';
 
-export type ClientInput = { phone: string; name: string; email?: string | null; address?: string | null; notes?: string | null };
+export type ClientInput = {
+  phone: string; name: string; email?: string | null; address?: string | null; notes?: string | null;
+  /** The person giving these details did not ring from this number, so they may not be this client. */
+  unverified?: boolean;
+};
 
 export class InvalidPhoneError extends Error {
   constructor() { super('That phone number is not valid'); this.name = 'InvalidPhoneError'; }
 }
 
+const isEmail = (v: string | null) => z.string().email().safeParse(v?.trim()).success;
 const blank = (v: string | null | undefined) => !v || !v.trim();
 
 /** Match a caller by phone; fill empty fields on an existing client but never overwrite name, email or address. */
@@ -28,12 +35,24 @@ export async function findOrCreateClient(db: Db, businessId: string, input: Clie
   }
   const patch: Partial<Client> = {};
   if (blank(existing.name) || existing.name === 'Unknown caller') if (!blank(input.name)) patch.name = input.name.trim();
-  if (blank(existing.email) && !blank(input.email)) patch.email = clean(input.email);
+  // Reminders go to this address, so only the client may add it, and one that cannot work gives way to one that can.
+  const canSetEmail = blank(existing.email) || (!isEmail(existing.email) && isEmail(clean(input.email)));
+  if (!input.unverified && canSetEmail && !blank(input.email)) patch.email = clean(input.email);
   if (blank(existing.address) && !blank(input.address)) patch.address = clean(input.address);
   if (blank(existing.notes) && !blank(input.notes)) patch.notes = clean(input.notes);
   if (Object.keys(patch).length === 0) return existing;
   const [updated] = await db.update(clients).set(patch).where(eq(clients.id, existing.id)).returning();
   return updated;
+}
+
+/** Corrects a client's email by hand; blank removes it. */
+export async function setClientEmail(db: Db, businessId: string, clientId: string, input: string): Promise<Client> {
+  if (!/^[0-9a-f-]{36}$/i.test(clientId)) throw new NotFoundError();
+  const email = input.trim() || null;
+  if (email && !isEmail(email)) throw new ValidationError("That email address doesn't look right");
+  const [row] = await db.update(clients).set({ email }).where(and(eq(clients.id, clientId), eq(clients.businessId, businessId))).returning();
+  if (!row) throw new NotFoundError();
+  return row;
 }
 
 export async function searchClients(db: Db, businessId: string, query: string): Promise<Client[]> {

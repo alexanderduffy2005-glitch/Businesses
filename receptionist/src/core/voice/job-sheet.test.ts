@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { createTestDb } from '@/test/db';
-import { seedSalon } from '@/test/fixtures';
+import { breakRow, createTestDb } from '@/test/db';
+import { addCall, seedSalon } from '@/test/fixtures';
 import { businesses, calls, clients, inboxItems, outbox, type JobSheet } from '@/db/schema';
 import { closeStuckCalls, startCall, endCall } from './call-lifecycle';
 import { runAction } from './actions';
@@ -173,5 +173,37 @@ describe('job sheet', () => {
       expect(await outcome(true)).toBe('faq');
       expect(await outcome(false)).toBe('abandoned');
     });
+  });
+});
+
+describe('awkward calls', () => {
+  it('cutting long words short never splits an emoji, which the database would refuse', async () => {
+    const said = `${'a'.repeat(599)}😀 and more`;
+    const s = await new BasicJobSheetWriter().write({ businessName: 'x', transcript: [{ speaker: 'caller', text: said }], outcome: 'faq', facts: [`${'b'.repeat(111)}😀!`], client: null });
+    expect(s.wants.isWellFormed()).toBe(true);
+    expect(s.headline.isWellFormed()).toBe(true);
+  });
+
+  it('a call that cannot be saved does not stop the next', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { db, s, callId } = await endedCall(book);
+    const old = { status: 'ended' as const, summaryStatus: 'pending' as const, summaryAttempts: 3, summaryClaimedAt: new Date(Date.now() - 11 * 60_000) };
+    await db.update(calls).set(old).where(eq(calls.id, callId));
+    const next = await addCall(db, s.biz.id, null, old);
+    await breakRow(db, 'calls', 'id', callId);
+    expect(await retryPendingSummaries(db, new Stub())).toBe(1);
+    expect((await db.select().from(calls).where(eq(calls.id, next.id)))[0].summaryStatus).toBe('done');
+  });
+
+  it('stops starting new job sheets once its time is up', async () => {
+    const { db, s } = await endedCall();
+    for (let i = 0; i < 2; i++) await addCall(db, s.biz.id, null, { summaryStatus: 'pending' });
+    const slow: JobSheetWriter = { write: async () => { await new Promise((r) => setTimeout(r, 20)); return sheet; } };
+    expect(await retryPendingSummaries(db, slow, { budgetMs: 10 })).toBe(1);
+  });
+
+  it('the AI gets a minute, not ten', () => {
+    vi.stubEnv('ANTHROPIC_API_KEY', 'sk-test');
+    expect(new ClaudeJobSheetWriter()).toMatchObject({ client: { timeout: 60_000, maxRetries: 1 } });
   });
 });

@@ -72,6 +72,7 @@ describe('turning events into messages', () => {
     // Sarah is told about the time she knew; James's text can tell that the booking is new to him.
     expect((await all(w.db)).find((m) => m.kind === 'staff.gone')!.data).toEqual({
       startsAt: '2027-01-05T12:00:00.000Z', staffId: w.s.james.id, previousStartsAt: '2027-01-05T10:00:00.000Z', previousStaffId: w.s.sarah.id,
+      hold: { startsAt: '2027-01-05T10:00:00.000Z' }, // the time she knew: that is the one she might set off for
     });
   });
 
@@ -110,7 +111,9 @@ describe('turning events into messages', () => {
     const rows = await all(w.db);
     expect(rows.every((m) => m.callId === call.id)).toBe(true);
     expect(rows.find((m) => m.kind === 'owner.call')!.bookingId).toBe(sarahs.id);
-    expect(rows.find((m) => m.staffId === w.s.james.id)!.data).toEqual({ bookings: [{ id: james.id, startsAt: '2027-01-05T10:00:00.000Z', status: 'booked' }] });
+    expect(rows.find((m) => m.staffId === w.s.james.id)!.data).toEqual({
+      bookings: [{ id: james.id, startsAt: '2027-01-05T10:00:00.000Z', status: 'booked', newToThem: false }], hold: { startsAt: '2027-01-05T10:00:00.000Z' },
+    });
   });
 
   it('a call with no booking tells only the owner, by the ways they switched on', async () => {
@@ -193,5 +196,28 @@ describe('turning events into messages', () => {
     const rows = await all(a.db);
     expect(rows).toHaveLength(4);
     expect(rows.every((m) => m.businessId === a.s.biz.id && m.staffId !== b.s.sarah.id)).toBe(true);
+  });
+});
+
+describe('what staff need to know in time', () => {
+  it('a job that was about to start and has moved away is announced at once, even at night', async () => {
+    const w = await setup();
+    const night = at('2027-01-04T22:00:00Z');
+    const b = await addBooking(w.db, w.s, at('2027-01-05T09:00:00Z'));
+    await rescheduleBooking(w.db, w.s.biz.id, b.id, { startsAt: at('2027-01-13T10:00:00Z'), staffId: w.s.james.id, actor: 'owner', now: night });
+    await processOutbox(w.db, night);
+    const due = async (kind: string) => (await all(w.db)).find((m) => m.kind === kind && m.channel === 'sms')!.dueAt;
+    expect(await due('staff.gone')).toEqual(night);
+  });
+
+  it('the same when the client moves it by phone', async () => {
+    const w = await setup();
+    const night = at('2027-01-04T22:00:00Z');
+    const b = await addBooking(w.db, w.s, at('2027-01-05T09:00:00Z'));
+    const call = await summarised(w, [{ kind: 'rescheduled', bookingId: b.id }]);
+    await rescheduleBooking(w.db, w.s.biz.id, b.id, { startsAt: at('2027-01-13T10:00:00Z'), staffId: w.s.sarah.id, actor: 'owner', callId: call.id, now: night });
+    await processOutbox(w.db, night);
+    const texts = (await all(w.db)).filter((m) => m.channel === 'sms' && ['owner.call', 'staff.sheet'].includes(m.kind));
+    expect(texts.map((m) => m.dueAt)).toEqual([night, night]);
   });
 });

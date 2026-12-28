@@ -3,6 +3,8 @@ import { requireBusiness, orNotFound } from '@/lib/session';
 import { getClientDetail } from '@/core/clients';
 import { outcomeLabel } from '@/core/calls';
 import { can } from '@/core/access';
+import { ActionForm } from '@/components/ActionForm';
+import { saveClientEmailAction } from '../../calendar/actions';
 import { formatDateTime } from '@/core/time';
 import { Transcript, ukPhone } from '@/components/calls/CallDetail';
 
@@ -22,6 +24,12 @@ export default async function ClientPage({ params }: { params: Promise<{ busines
         {d.client.email && <> · <a href={`mailto:${d.client.email}`}>{d.client.email}</a></>}
         {d.client.address && <><br />{d.client.address}</>}
       </p>
+      <details>
+        <summary>{d.client.email ? 'Change email address' : 'Add an email address'}</summary>
+        <ActionForm action={saveClientEmailAction.bind(null, business.slug, d.client.id)}>
+          <label>Email<input id="client-email" name="email" type="email" defaultValue={d.client.email ?? ''} /></label>
+        </ActionForm>
+      </details>
       <section className="card">
         <h2>Bookings</h2>
         <table>

@@ -11,9 +11,10 @@ import {
 } from '@/db/schema';
 import { outcomeLabel } from '../calls';
 import { displayPhone, isUkMobile } from '../phone';
+import { cut } from '../run';
 import { formatDateTime, localDate } from '../time';
 import { emailBody, smsText, type EmailPart } from './format';
-import { bookingIdsOf } from './queue';
+import { bookingIdsOf, type QueuedBooking } from './queue';
 import { reportWords, weeklyReport } from './report';
 import { REMINDER_ENDS, atUk } from './timing';
 import type { Content, MessageKind, Rendered } from './types';
@@ -23,6 +24,9 @@ const CHANGED = 'The booking has changed since';
 const PASSED = 'The booking time has passed';
 const GONE = 'No longer exists';
 const OFF = 'Switched off';
+const NO_MOBILE = 'No mobile number', NO_EMAIL = 'No email address', BAD_EMAIL = "The email address doesn't look right";
+/** Reasons that mean there was no way to reach someone. */
+export const UNREACHABLE: string[] = [NO_MOBILE, NO_EMAIL, BAD_EMAIL];
 
 type Job = { booking: Booking; client: Client; service: string; staff: Staff };
 /** What a message says: its first sentence, what follows, an ending that is never cut from a text, and the email's body. */
@@ -30,7 +34,7 @@ type Words = { head: string; after?: string; tail?: string; parts: EmailPart[] }
 type Ctx = { db: Db; m: Message; now: Date; baseUrl: string; business: Business };
 
 const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim();
-const clip = (s: string, n: number) => { const t = oneLine(s); return t.length <= n ? t : `${t.slice(0, n - 3).trimEnd()}...`; };
+const clip = (s: string, n: number) => { const t = oneLine(s); return t.length <= n ? t : `${cut(t, n - 3).trimEnd()}...`; };
 const list = (...xs: (string | null | undefined)[]) => xs.filter(Boolean).join(', ');
 const when = (d: Date) => formatDateTime(d);
 
@@ -157,17 +161,23 @@ async function staffGone(c: Ctx, to: Staff): Promise<Words> {
 
 async function staffSheet(c: Ctx, to: Staff): Promise<Words> {
   const { call } = await loadCall(c);
-  const queued = (c.m.data as { bookings: { id: string; startsAt: string; status: string }[] }).bookings;
+  const queued = (c.m.data as { bookings: QueuedBooking[] }).bookings;
   const jobs = await loadJobs(c, bookingIdsOf(call));
   const mine = jobs.filter((j) => j.booking.staffId === to.id && queued.some((q) =>
-    q.id === j.booking.id && q.startsAt === j.booking.startsAt.toISOString() && q.status === j.booking.status));
+    q.id === j.booking.id && q.startsAt === j.booking.startsAt.toISOString() && q.status === j.booking.status)
+    // Cancelled by hand since the call: they never heard of it, so there is nothing to tell them.
+    && (j.booking.status !== 'cancelled' || verbFor(call, j.booking.id) === 'cancelled'));
   if (!mine.length) throw new Skip(CHANGED);
   const onlyTheirs = jobs.every((j) => j.booking.staffId === to.id);
   const sheet = onlyTheirs ? call.jobSheet : null; // a sheet covering someone else's booking stays with the owner
   const [first] = mine;
-  const label = { booked: 'New booking', rescheduled: 'Moved', cancelled: 'Cancelled' } as const;
-  const words = staffLine(c, label[verbFor(call, first.booking.id)], first, sheet, mine.length > 1 ? `, and ${mine.length - 1} more` : '');
-  const rest = mine.slice(1).flatMap((j) => staffLine(c, label[verbFor(call, j.booking.id)], j, null).parts);
+  const label = (j: Job) => {
+    const verb = verbFor(call, j.booking.id);
+    if (verb === 'cancelled') return 'Cancelled';
+    return verb === 'booked' || queued.find((q) => q.id === j.booking.id)?.newToThem ? 'New booking' : 'Moved';
+  };
+  const words = staffLine(c, label(first), first, sheet, mine.length > 1 ? `, and ${mine.length - 1} more` : '');
+  const rest = mine.slice(1).flatMap((j) => staffLine(c, label(j), j, null).parts);
   const useSheet = sheet && !c.business.privateMessages;
   return { ...words, parts: [...(useSheet ? sheetParts(sheet) : []), ...words.parts, ...rest] };
 }
@@ -220,12 +230,12 @@ async function ownerWeekly(c: Ctx): Promise<Words> {
 
 function address(c: Ctx, to: { mobile: string | null; email: string | null }): string {
   if (c.m.channel === 'sms') {
-    if (!to.mobile || !isUkMobile(to.mobile)) throw new Skip('No mobile number');
+    if (!to.mobile || !isUkMobile(to.mobile)) throw new Skip(NO_MOBILE);
     return to.mobile;
   }
-  if (!to.email?.trim()) throw new Skip('No email address');
+  if (!to.email?.trim()) throw new Skip(NO_EMAIL);
   const ok = z.string().email().safeParse(to.email.trim());
-  if (!ok.success) throw new Skip("The email address doesn't look right");
+  if (!ok.success) throw new Skip(BAD_EMAIL);
   return ok.data;
 }
 

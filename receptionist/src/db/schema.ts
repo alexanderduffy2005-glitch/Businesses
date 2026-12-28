@@ -1,6 +1,7 @@
 import {
-  pgTable, pgEnum, uuid, text, timestamp, integer, boolean, jsonb, time, primaryKey, unique, index,
+  pgTable, pgEnum, uuid, text, timestamp, integer, boolean, jsonb, time, primaryKey, unique, uniqueIndex, index,
 } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
 
 const id = () => uuid('id').primaryKey().defaultRandom();
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
@@ -171,6 +172,8 @@ export const calls = pgTable('calls', {
   recordingPath: text('recording_path'),
   /** Vapi's address for the recording, kept until the copy succeeds. */
   recordingUrl: text('recording_url'),
+  /** Failed tries at copying it; those tried least go first. */
+  recordingAttempts: integer('recording_attempts').notNull().default(0),
   createdAt: createdAt(),
 }, (t) => [index('calls_business_started').on(t.businessId, t.startedAt)]);
 
@@ -259,7 +262,11 @@ export const callbacks = pgTable('callbacks', {
   resultCallId: uuid('result_call_id').references(() => calls.id, { onDelete: 'set null' }),
   provider: text('provider'),
   createdAt: createdAt(),
-}, (t) => [index('callbacks_status_due').on(t.status, t.dueAt)]);
+}, (t) => [
+  index('callbacks_status_due').on(t.status, t.dueAt),
+  // Two runs at once can both decide to ring someone; only one of them gets to.
+  uniqueIndex('callbacks_one_waiting').on(t.businessId, t.phone).where(sql`status in ('queued', 'dialling')`),
+]);
 
 export type Message = typeof messages.$inferSelect;
 export type Callback = typeof callbacks.$inferSelect;

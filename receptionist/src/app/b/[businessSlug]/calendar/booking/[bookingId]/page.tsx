@@ -46,6 +46,7 @@ export default async function BookingPage({ params, searchParams }: Props) {
             service={{ id: d.service.id, name: d.service.name, durationMinutes: d.service.durationMinutes }}
             staff={settings.staff.filter((m) => m.active).map((m) => ({ id: m.id, name: m.name, serviceIds: m.serviceIds }))}
             initial={{ staffId: d.booking.staffId, date: localDate(d.booking.startsAt) }}
+            notice={clientNotice(d.client)}
             loadSlots={loadSlotsAction.bind(null, business.slug, d.booking.id)}
             move={rescheduleBookingAction.bind(null, business.slug, d.booking.id)}
           />

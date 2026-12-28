@@ -1,10 +1,10 @@
 /** Turns what happened (outbox events) into the texts and emails it calls for. */
-import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { Db } from '@/db/client';
-import { bookings, businesses, calls, clients, messages, outbox, staff, type CallRow, type Staff } from '@/db/schema';
+import { bookings, businesses, calls, clients, messages, outbox, staff, type Booking, type CallRow, type Staff } from '@/db/schema';
 import { isUkMobile } from '../phone';
 import { queueCallback } from './callbacks';
-import { textDueAt } from './timing';
+import { textDueAt, type Hold } from './timing';
 import type { MessageKind } from './types';
 
 type Event = typeof outbox.$inferSelect;
@@ -27,16 +27,27 @@ export async function insertClientMessages(tx: Db, client: { phone: string; emai
   return n;
 }
 
+/** A booking in a staff member's job sheet, as it was when the sheet was queued. */
+export type QueuedBooking = { id: string; startsAt: string; status: string; newToThem?: boolean };
+
+/** The soonest of these that is still to come: someone may be about to set off for it, whether or not it has just moved. */
+const soonest = (now: Date, ...times: (Date | string | undefined)[]): Date | undefined => {
+  const ahead = times.flatMap((t) => (t ? [new Date(t).getTime()] : [])).filter((t) => t > now.getTime());
+  return ahead.length ? new Date(Math.min(...ahead)) : undefined;
+};
+type Timing = { urgent?: boolean; startsAt?: Date };
+const holdFor = (t: Timing): { hold: Hold } => ({ hold: { ...(t.urgent ? { urgent: true } : {}), ...(t.startsAt ? { startsAt: t.startsAt.toISOString() } : {}) } });
+
 const contacts = (m: { mobile: string | null; email: string | null }) =>
   [...(m.mobile ? ['sms' as const] : []), ...(m.email ? ['email' as const] : [])];
 
 async function insertStaffMessages(tx: Db, e: Event, members: Staff[], now: Date,
-  row: Pick<NewMessage, 'kind' | 'bookingId' | 'callId' | 'data'>, timing: Parameters<typeof textDueAt>[1]) {
+  row: Pick<NewMessage, 'kind' | 'bookingId' | 'callId' | 'data'>, timing: Timing) {
   for (const m of members) {
     if (!m.active || !m.sendJobSheets) continue;
     for (const channel of contacts(m)) {
       await insertMessage(tx, {
-        ...row, businessId: e.businessId, groupKey: e.id, key: `${e.id}:staff:${row.kind}:${m.id}:${channel}`,
+        ...row, data: { ...row.data, ...holdFor(timing) }, businessId: e.businessId, groupKey: e.id, key: `${e.id}:staff:${row.kind}:${m.id}:${channel}`,
         audience: 'staff', channel, staffId: m.id, dueAt: channel === 'sms' ? textDueAt(now, timing) : now,
       });
     }
@@ -66,7 +77,7 @@ async function bookingChanged(tx: Db, e: Event, now: Date) {
   await insertClientMessages(tx, row.client, { ...about, businessId: e.businessId, groupKey: e.id, kind: kinds.client, dueAt: now },
     (channel) => `${e.id}:client::${channel}`);
   const members = async (id: string) => tx.select().from(staff).where(and(eq(staff.id, id), eq(staff.businessId, e.businessId)));
-  const timing = { startsAt: new Date(data.startsAt) };
+  const timing = { startsAt: soonest(now, data.startsAt, p.previousStartsAt) };
   // Changes made on a call reach the staff member in that call's job sheet.
   if (!p.callId) await insertStaffMessages(tx, e, await members(data.staffId), now, { ...about, kind: kinds.staff }, timing);
   if (p.previousStaffId && p.previousStaffId !== data.staffId) {
@@ -85,21 +96,28 @@ async function callSummarised(tx: Db, e: Event, now: Date) {
   const first = changed.find((b) => b.id === ids[0]);
   const urgent = call.jobSheet?.urgency === 'urgent';
   const prefs = business.notificationPrefs;
+  const moves = (await tx.select({ p: outbox.payload }).from(outbox).where(and(
+    eq(outbox.businessId, e.businessId), eq(outbox.kind, 'booking.rescheduled'), sql`${outbox.payload}->>'callId' = ${call.id}`,
+  )).orderBy(asc(outbox.createdAt))).map((r) => r.p as { bookingId: string; previousStartsAt: string; previousStaffId: string });
+  const movesOf = (b: { id: string }) => moves.filter((x) => x.bookingId === b.id);
+  const timing = (bs: Booking[]): Timing => ({ urgent, startsAt: soonest(now, ...bs.flatMap((b) => [b.startsAt, ...movesOf(b).map((x) => x.previousStartsAt)])) });
   for (const [channel, on] of [['sms', prefs.sms && business.notifyMobile], ['email', prefs.email && business.notifyEmail]] as const) {
     if (!on) continue;
     await insertMessage(tx, {
       businessId: e.businessId, groupKey: e.id, key: `${e.id}:owner::${channel}`, audience: 'owner', channel, kind: 'owner.call',
-      callId: call.id, bookingId: first?.id ?? null, dueAt: channel === 'sms' ? textDueAt(now, { urgent, startsAt: first?.startsAt }) : now,
+      callId: call.id, bookingId: first?.id ?? null, dueAt: channel === 'sms' ? textDueAt(now, timing(first ? [first] : [])) : now, data: holdFor(timing(first ? [first] : [])),
     });
   }
   for (const staffId of new Set(changed.map((b) => b.staffId))) {
     const theirs = changed.filter((b) => b.staffId === staffId).sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
     const members = await tx.select().from(staff).where(and(eq(staff.id, staffId), eq(staff.businessId, e.businessId)));
-    const soonest = new Date(Math.min(...theirs.map((b) => b.startsAt.getTime())));
     await insertStaffMessages(tx, e, members, now, {
       kind: 'staff.sheet', callId: call.id, bookingId: theirs[0].id,
-      data: { bookings: theirs.map((b) => ({ id: b.id, startsAt: b.startsAt.toISOString(), status: b.status })) },
-    }, { urgent, startsAt: soonest });
+      data: { bookings: theirs.map((b): QueuedBooking => ({
+        id: b.id, startsAt: b.startsAt.toISOString(), status: b.status,
+        newToThem: call.actions.some((a) => a.kind === 'booked' && a.bookingId === b.id) || (!!movesOf(b)[0] && movesOf(b)[0].previousStaffId !== b.staffId),
+      })) },
+    }, timing(theirs));
   }
 }
 

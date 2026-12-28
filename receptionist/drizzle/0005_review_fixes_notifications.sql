@@ -1,0 +1,2 @@
+ALTER TABLE "calls" ADD COLUMN "recording_attempts" integer DEFAULT 0 NOT NULL;--> statement-breakpoint
+CREATE UNIQUE INDEX "callbacks_one_waiting" ON "callbacks" USING btree ("business_id","phone") WHERE status in ('queued', 'dialling');

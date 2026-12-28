@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { createTestDb } from '@/test/db';
 import { seedSalon, addBooking, addCall } from '@/test/fixtures';
 import { normaliseUkPhone } from './phone';
-import { findOrCreateClient, searchClients, getClientDetail } from './clients';
+import { findOrCreateClient, searchClients, getClientDetail, setClientEmail } from './clients';
 import { NotFoundError } from './errors';
 
 describe('normaliseUkPhone', () => {
@@ -57,5 +57,33 @@ describe('clients', () => {
     expect(d.bookings).toHaveLength(1);
     expect(d.calls).toHaveLength(1);
     await expect(getClientDetail(db, a.biz.id, b.emma.id)).rejects.toBeInstanceOf(NotFoundError);
+  });
+});
+
+describe('client email addresses', () => {
+  const setup = async () => { const db = await createTestDb(); return { db, s: await seedSalon(db) }; };
+  const EMMA = '07700 900123';
+
+  it('someone ringing from another number cannot add theirs to an existing client', async () => {
+    const { db, s } = await setup();
+    const c = await findOrCreateClient(db, s.biz.id, { phone: EMMA, name: 'Emma', email: 'stranger@example.com', unverified: true });
+    expect(c.email).toBeNull();
+    expect((await findOrCreateClient(db, s.biz.id, { phone: EMMA, name: 'Emma', email: 'emma@example.com' })).email).toBe('emma@example.com');
+  });
+
+  it('one that cannot work is replaced by one that can', async () => {
+    const { db, s } = await setup();
+    await findOrCreateClient(db, s.biz.id, { phone: EMMA, name: 'Emma', email: 'emma at gmail' });
+    expect((await findOrCreateClient(db, s.biz.id, { phone: EMMA, name: 'Emma', email: 'emma@gmail.com' })).email).toBe('emma@gmail.com');
+    expect((await findOrCreateClient(db, s.biz.id, { phone: EMMA, name: 'Emma', email: 'emma at gmail' })).email).toBe('emma@gmail.com');
+  });
+
+  it('can be corrected by hand, within the business only', async () => {
+    const { db, s } = await setup();
+    expect((await setClientEmail(db, s.biz.id, s.emma.id, ' new@example.com ')).email).toBe('new@example.com');
+    await expect(setClientEmail(db, s.biz.id, s.emma.id, 'nope')).rejects.toThrow("That email address doesn't look right");
+    expect((await setClientEmail(db, s.biz.id, s.emma.id, '')).email).toBeNull();
+    const other = await seedSalon(db, 'other');
+    await expect(setClientEmail(db, other.biz.id, s.emma.id, 'x@example.com')).rejects.toThrow();
   });
 });

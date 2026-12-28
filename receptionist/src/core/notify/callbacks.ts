@@ -1,5 +1,6 @@
 /** Rings back people who hung up before getting help: once, in opening hours, and only if they still need it. */
-import { and, asc, eq, gt, inArray, lt, lte, or } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, lt, lte } from 'drizzle-orm';
+import { each, read, type Now } from '../run';
 import type { Db } from '@/db/client';
 import { businesses, callbacks, calls, inboxItems, type Callback, type CallRow } from '@/db/schema';
 import { isOpenAt, loadOpening, nextOpenTime } from '../opening';
@@ -21,6 +22,10 @@ const endOf = (c: Pick<CallRow, 'startedAt' | 'durationSeconds'>) => plus(c.star
 /** Ordinary landlines and mobiles. Never 070, 08 or 09: a forged caller ID could make us ring a number that charges for it. */
 const canRing = (phone: string) => isUkMobile(phone) || /^\+44[123]\d{8,9}$/.test(phone);
 
+const rungToday = async (tx: Db, who: { businessId: string; phone: string }, now: Date): Promise<boolean> => (await tx.select({ id: callbacks.id }).from(callbacks)
+  .where(and(eq(callbacks.businessId, who.businessId), eq(callbacks.phone, who.phone), eq(callbacks.status, 'done'), gt(callbacks.startedAt, plus(now, -ONCE_PER_MS))))
+  .limit(1)).length > 0;
+
 /** Plans a call-back for a call that has just had its job sheet written, if the caller hung up without being helped. */
 export async function queueCallback(tx: Db, call: CallRow, now: Date): Promise<Callback | null> {
   const phone = call.fromNumber;
@@ -28,16 +33,15 @@ export async function queueCallback(tx: Db, call: CallRow, now: Date): Promise<C
   if (call.jobSheet?.resolved !== false || !canRing(phone)) return null;
   const [biz] = await tx.select({ on: businesses.callBackHangUps, line: businesses.phoneNumber }).from(businesses).where(eq(businesses.id, call.businessId));
   if (!biz?.on || phone === biz.line) return null;
-  const [already] = await tx.select({ id: callbacks.id }).from(callbacks).where(and(
-    eq(callbacks.businessId, call.businessId), eq(callbacks.phone, phone),
-    or(inArray(callbacks.status, ['queued', 'dialling']), and(eq(callbacks.status, 'done'), gt(callbacks.startedAt, plus(now, -ONCE_PER_MS)))),
+  const [waiting] = await tx.select({ id: callbacks.id }).from(callbacks).where(and(
+    eq(callbacks.businessId, call.businessId), eq(callbacks.phone, phone), inArray(callbacks.status, ['queued', 'dialling']),
   )).limit(1);
-  if (already) return null;
+  if (waiting || await rungToday(tx, { businessId: call.businessId, phone }, now)) return null;
   const ended = endOf(call);
   const dueAt = nextOpenTime(await loadOpening(tx, call.businessId), plus(ended, WAIT_MS), plus(ended, LATEST_MS));
   if (!dueAt) return null;
   const [row] = await tx.insert(callbacks).values({ businessId: call.businessId, callId: call.id, clientId: call.clientId, phone, dueAt })
-    .onConflictDoNothing({ target: callbacks.callId }).returning();
+    .onConflictDoNothing().returning(); // this call already has one, or another run has just added one for this person
   return row ?? null;
 }
 
@@ -70,6 +74,7 @@ async function claim(db: Db, id: string, now: Date): Promise<{ cb: Callback; cal
     if (!biz.callBackHangUps) return cancel('Switched off', false);
     const since = await sinceThen(tx, cb, call);
     if (since === 'helped') return cancel('They rang again', false);
+    if (await rungToday(tx, cb, now)) return cancel('Already rung back', false);
     if (!biz.phoneNumber) return cancel('No phone number set', true);
     const latest = plus(endOf(call), LATEST_MS);
     if (now > latest) return cancel('Too late to ring back', true);
@@ -87,21 +92,22 @@ async function claim(db: Db, id: string, now: Date): Promise<{ cb: Callback; cal
 }
 
 /** Rings everyone who is due. Each is tried once; an attempt that fails is not repeated. Returns how many were rung. */
-export async function startCallbacks(db: Db, dialler: Dialler, now: Date, opts: { baseUrl: string; secret: string; model: string }): Promise<number> {
+export async function startCallbacks(db: Db, dialler: Dialler, clock: Now, opts: { baseUrl: string; secret: string; model: string }): Promise<number> {
   const UNKNOWN = 'It is not known whether this rang';
-  const stuck = and(eq(callbacks.status, 'dialling'), lt(callbacks.startedAt, plus(now, -STUCK_MS)));
-  for (const { id } of await db.select({ id: callbacks.id }).from(callbacks).where(stuck)) {
+  const stuck = and(eq(callbacks.status, 'dialling'), lt(callbacks.startedAt, plus(read(clock), -STUCK_MS)));
+  await each('call-back', await db.select({ id: callbacks.id }).from(callbacks).where(stuck), async ({ id }) => {
     await db.transaction(async (tx) => {
       const [cb] = await tx.select().from(callbacks).where(and(eq(callbacks.id, id), stuck)).for('update');
       if (cb) await giveUp(tx as unknown as Db, cb, { status: 'failed', reason: UNKNOWN }, true);
     });
-  }
+  });
   const due = await db.select({ id: callbacks.id }).from(callbacks)
-    .where(and(eq(callbacks.status, 'queued'), lte(callbacks.dueAt, now))).orderBy(asc(callbacks.dueAt));
+    .where(and(eq(callbacks.status, 'queued'), lte(callbacks.dueAt, read(clock)))).orderBy(asc(callbacks.dueAt));
   let rung = 0;
-  for (const { id } of due) {
+  await each('call-back', due, async ({ id }) => {
+    const now = read(clock);
     const mine = await claim(db, id, now);
-    if (!mine) continue;
+    if (!mine) return;
     const { cb, call, from } = mine;
     const fail = (reason: string) => db.transaction((tx) => giveUp(tx as unknown as Db, cb, { status: 'failed', reason, provider: dialler.name }, true));
     let r;
@@ -114,14 +120,14 @@ export async function startCallbacks(db: Db, dialler: Dialler, now: Date, opts: 
     } catch (e) {
       console.error(`call-back ${cb.id} may not have rung`, e);
       await fail(UNKNOWN);
-      continue;
+      return;
     }
-    if (!r.ok) { await fail(r.error); continue; }
+    if (!r.ok) { await fail(r.error); return; }
     await db.update(callbacks).set({
       status: 'done', provider: dialler.name, resultCallId: r.providerCallId ? await recordOutgoing(db, cb, r.providerCallId, from, now) : null,
     }).where(eq(callbacks.id, cb.id));
     rung++;
-  }
+  });
   return rung;
 }
 

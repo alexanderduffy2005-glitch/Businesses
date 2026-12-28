@@ -291,3 +291,27 @@ describe('private businesses', () => {
     expect(await run(await queue('client.booked', { bookingId: c.b.id }))).toBe("Salon salon: you're booked for Tue 5 Jan 10:00 with Sarah. To change it, call 01632 960001.");
   });
 });
+
+describe('changes made between the call and its job sheet', () => {
+  it('a booking cancelled before staff heard of it is not announced as new', async () => {
+    const { b, staffAbout } = await bookedCall();
+    await db.update(bookings).set({ status: 'cancelled' }).where(eq(bookings.id, b.id));
+    const data = { bookings: [{ id: b.id, startsAt: TUE10.toISOString(), status: 'cancelled' }] };
+    expect(await run(await queue('staff.sheet', { ...staffAbout, data }))).toBe('SKIP The booking has changed since');
+  });
+
+  it('a booking the call itself cancelled still says so', async () => {
+    const b = await addBooking(db, s, TUE10, { status: 'cancelled' });
+    const call = await addCall(db, s.biz.id, s.emma.id, { actions: [{ kind: 'cancelled', bookingId: b.id }], jobSheet: sheet, summaryStatus: 'done' });
+    const data = { bookings: [{ id: b.id, startsAt: TUE10.toISOString(), status: 'cancelled' }] };
+    expect(await run(await queue('staff.sheet', { callId: call.id, bookingId: b.id, data }))).toContain('Cancelled: Emma Clarke');
+  });
+
+  it('a booking moved to someone by phone is new to them', async () => {
+    const b = await addBooking(db, s, TUE10);
+    const call = await addCall(db, s.biz.id, s.emma.id, { actions: [{ kind: 'rescheduled', bookingId: b.id }], jobSheet: sheet, summaryStatus: 'done' });
+    const about = (newToThem: boolean) => ({ callId: call.id, bookingId: b.id, data: { bookings: [{ id: b.id, startsAt: TUE10.toISOString(), status: 'booked', newToThem }] } });
+    expect(await run(await queue('staff.sheet', about(true)))).toMatch(/^New booking: Emma Clarke, Cut & colour, Tue 5 Jan 10:00.*07700 900123$/);
+    expect(await run(await queue('staff.sheet', about(false)))).toMatch(/^Moved: Emma Clarke, Cut & colour, now Tue 5 Jan 10:00/);
+  });
+});

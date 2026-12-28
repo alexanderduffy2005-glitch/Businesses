@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { asc, eq } from 'drizzle-orm';
-import { createTestDb } from '@/test/db';
+import { breakRow, createTestDb } from '@/test/db';
 import { seedSalon, addBooking } from '@/test/fixtures';
 import { bookings, businesses, clients, inboxItems, messages, services, staff } from '@/db/schema';
 import type { Db } from '@/db/client';
@@ -185,5 +185,78 @@ describe('choosing senders', () => {
     expect(await t.sms.send({ to: 'x', fromName: 'x', replyTo: null, subject: null, text: 'x', html: null }, 'k')).toEqual({ ok: true, id: 'test-k' });
     vi.stubEnv('MESSAGING_MODE', 'live');
     expect(() => getSenders()).toThrow('Live sending is not available yet');
+  });
+});
+
+describe('night time', () => {
+  const NIGHT = new Date('2027-01-04T20:50:00Z'), MORNING = new Date('2027-01-05T07:00:00Z');
+  const WED = new Date('2027-01-06T10:00:00Z');
+  const staffText = async (over: Partial<typeof messages.$inferInsert> = {}) => {
+    await db.update(staff).set({ mobile: '+447700900002', sendJobSheets: true }).where(eq(staff.id, s.sarah.id));
+    const b = await addBooking(db, s, WED);
+    return queue({ audience: 'staff', kind: 'staff.booked', staffId: s.sarah.id, bookingId: b.id, dueAt: NIGHT,
+      data: { startsAt: WED.toISOString(), staffId: s.sarah.id, hold: { startsAt: WED.toISOString() } }, ...over });
+  };
+
+  it('a retry that would land after 9pm waits for the morning', async () => {
+    const m = await staffText();
+    const f = new Fake([], FAIL);
+    for (const wait of [0, 1, 6, 21, 61]) await sendDue(db, senders(f), later(wait, NIGHT), BASE);
+    expect(f.sent).toHaveLength(3); // 20:50, 20:51 and 20:56
+    expect((await row(m.id)).dueAt).toEqual(MORNING);
+  });
+
+  it('a text left over from the day waits too, without using up a try', async () => {
+    const m = await staffText();
+    const f = new Fake();
+    await sendDue(db, senders(f), later(30, NIGHT), BASE);
+    expect(f.sent).toHaveLength(0);
+    expect(await row(m.id)).toMatchObject({ status: 'queued', dueAt: MORNING, attempts: 0 });
+    await sendDue(db, senders(f), MORNING, BASE);
+    expect(f.sent).toHaveLength(1);
+  });
+
+  it('urgent ones, clients and emails do not wait', async () => {
+    await staffText({ data: { startsAt: WED.toISOString(), staffId: s.sarah.id, hold: { urgent: true, startsAt: WED.toISOString() } } });
+    await queue({ dueAt: NIGHT });
+    const f = new Fake();
+    await sendDue(db, senders(f), later(30, NIGHT), BASE);
+    expect(f.sent).toHaveLength(2);
+  });
+});
+
+describe('clients who cannot be reached', () => {
+  it('a refused text and an email address that cannot work: the owner is asked to ring', async () => {
+    await db.update(clients).set({ email: 'jane at gmail' }).where(eq(clients.id, s.emma.id));
+    await queue({ createdAt: now });
+    await queue({ channel: 'email', createdAt: later(1) });
+    await sendDue(db, senders(new Fake([NEVER])), now, BASE);
+    expect(await inbox()).toHaveLength(1);
+  });
+
+  it('nothing to do when the booking has simply changed since', async () => {
+    await db.update(bookings).set({ status: 'cancelled' }).where(eq(bookings.id, bookingId));
+    await queue(); await queue({ channel: 'email' });
+    await sendDue(db, senders(new Fake()), now, BASE);
+    expect(await inbox()).toHaveLength(0);
+  });
+});
+
+describe('long and broken runs', () => {
+  it('a long run reads the clock as it goes, so another run does not think it has died', async () => {
+    let time = now;
+    const slow: MessageSender = { name: 'slow', send: async (_, key) => { time = later(11, time); return { ok: true, id: key }; } };
+    const first = await queue({ createdAt: now }), second = await queue({ createdAt: later(1) });
+    await sendDue(db, senders(slow), () => time, BASE);
+    expect((await row(first.id)).sentAt).toEqual(later(11));
+    expect((await row(second.id)).claimedAt).toEqual(later(11));
+  });
+
+  it('a message that cannot be saved does not stop the others', async () => {
+    const bad = await queue({ status: 'sending', claimedAt: later(-20) });
+    const good = await queue();
+    await breakRow(db, 'messages', 'id', bad.id);
+    await sendDue(db, senders(new Fake()), now, BASE);
+    expect((await row(good.id)).status).toBe('sent');
   });
 });

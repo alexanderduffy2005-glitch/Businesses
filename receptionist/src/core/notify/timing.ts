@@ -12,6 +12,9 @@ export const RETRY_MINUTES = [1, 5, 15, 40];
 /** An hour of a UK calendar day ("2027-07-05", 8 → 07:00Z). */
 export const atUk = (date: string, hour: number): Date => localDateTime(date, hour * 60);
 
+/** What decides whether an owner or staff text may go at night; kept with the message for when it is tried again. */
+export type Hold = { urgent?: boolean; startsAt?: string };
+
 /** Owner and staff texts wait from 9pm to 7am, unless the call was urgent or the booking is within 12 hours. */
 export function textDueAt(now: Date, o: { urgent?: boolean; startsAt?: Date | null }): Date {
   if (o.urgent || (o.startsAt && o.startsAt.getTime() - now.getTime() < 12 * HOUR)) return now;

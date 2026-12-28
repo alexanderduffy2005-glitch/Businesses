@@ -115,7 +115,10 @@ const HANDLERS: Handlers = {
     if (missing.length) throw new MissingAnswersError(`Missing: ${missing.join(', ')}`);
     const phone = a.phone || ctx.callerNumber;
     if (!phone) throw new InvalidPhoneError();
-    const client = await findOrCreateClient(ctx.db, ctx.active.businessId, { phone, name: a.name, email: a.email, address: a.address });
+    const client = await findOrCreateClient(ctx.db, ctx.active.businessId, {
+      phone, name: a.name, email: a.email, address: a.address,
+      unverified: !ctx.callerNumber || normaliseUkPhone(phone) !== normaliseUkPhone(ctx.callerNumber),
+    });
     const b = await createBooking(ctx.db, ctx.active.businessId, {
       clientId: client.id, serviceId: a.serviceId, staffId: a.staffId, startsAt: a.startsAt, source: 'ai', actor: 'ai',
       callId: ctx.active.call.id, clientNotes: a.notes ?? null, callerAnswers: a.answers ?? {}, now: ctx.now,

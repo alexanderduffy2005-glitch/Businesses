@@ -7,6 +7,6 @@ import { LocalRecordingStore, recordingsDir } from '@/core/voice/recordings';
 /** Call this every minute to send what is due. */
 export async function POST(req: Request) {
   return handleNotify(req, async () => ({
-    db: await getDb(), now: new Date(), writer: defaultWriter(), store: new LocalRecordingStore(recordingsDir()), fetchFn: fetch, senders: getSenders(),
+    db: await getDb(), now: () => new Date(), writer: defaultWriter(), store: new LocalRecordingStore(recordingsDir()), fetchFn: fetch, senders: getSenders(),
   }));
 }

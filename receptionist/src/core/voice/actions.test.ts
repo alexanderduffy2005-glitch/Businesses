@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { createTestDb } from '@/test/db';
 import { seedSalon, addBooking } from '@/test/fixtures';
-import { bookings, businesses, calls, inboxItems } from '@/db/schema';
+import { bookings, businesses, calls, clients, inboxItems } from '@/db/schema';
 import { startCall } from './call-lifecycle';
 import { runAction, type ActionContext } from './actions';
 
@@ -123,5 +123,24 @@ describe('call actions', () => {
     expect((await runAction(ctx, 'teleport', {})).ok).toBe(false);
     expect((await runAction(ctx, 'book', 'not json')).ok).toBe(false);
     expect((await runAction(ctx, 'find_times', { serviceId: 'x', date: 'tomorrow' })).ok).toBe(false);
+  });
+});
+
+describe('email addresses given by callers', () => {
+  const book = (w: Awaited<ReturnType<typeof setup>>) => runAction(w.ctx, 'book', {
+    serviceId: w.s.cut.id, staffId: w.s.sarah.id, startsAt: '2027-01-05T10:00:00.000Z', name: 'Emma', phone: '07700 900123', email: 'someone@example.com',
+  });
+  const emma = async (w: Awaited<ReturnType<typeof setup>>) => (await w.db.select().from(clients).where(eq(clients.id, w.s.emma.id)))[0].email;
+
+  it('are saved for an existing client only when they ring from their own number', async () => {
+    const stranger = await setup('+447700900999');
+    expect((await book(stranger)).ok).toBe(true);
+    expect(await emma(stranger)).toBeNull();
+    const withheld = await setup(null);
+    expect((await book(withheld)).ok).toBe(true);
+    expect(await emma(withheld)).toBeNull();
+    const herself = await setup('+447700900123');
+    expect((await book(herself)).ok).toBe(true);
+    expect(await emma(herself)).toBe('someone@example.com');
   });
 });

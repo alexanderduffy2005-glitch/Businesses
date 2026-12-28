@@ -4,6 +4,7 @@ import type { Db } from '@/db/client';
 import { businesses, calls, clients, inboxItems, type CallAction, type CallRow } from '@/db/schema';
 import type { CallOutcome } from '../calls';
 import { normaliseUkPhone } from '../phone';
+import { each } from '../run';
 import type { CallEnd, CallStart } from './types';
 
 export type ActiveCall = { call: CallRow; businessId: string };
@@ -93,13 +94,13 @@ export async function endCall(db: Db, e: CallEnd): Promise<{ call: CallRow; firs
 export async function closeStuckCalls(db: Db, now: Date): Promise<number> {
   const stuck = and(eq(calls.status, 'in_progress'), lt(calls.startedAt, new Date(now.getTime() - STUCK_AFTER_MS)));
   let closed = 0;
-  for (const { id } of await db.select({ id: calls.id }).from(calls).where(stuck)) {
+  await each('closing call', await db.select({ id: calls.id }).from(calls).where(stuck), async ({ id }) => {
     await db.transaction(async (tx) => {
       const [row] = await tx.select().from(calls).where(and(eq(calls.id, id), stuck)).for('update');
       if (!row) return;
       await finish(tx as unknown as Db, row, { endedReason: NO_REPORT, transcript: [], recordingUrl: null, durationSeconds: 0 });
       closed++;
     });
-  }
+  });
   return closed;
 }

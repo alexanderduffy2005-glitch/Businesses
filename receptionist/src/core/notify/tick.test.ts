@@ -107,3 +107,11 @@ describe('the web address that runs it', () => {
     expect(await r.json()).toMatchObject({ errors: ['events'] });
   });
 });
+
+describe('slow work', () => {
+  it('a recording that never downloads does not hold up messages', async () => {
+    await bookedCall();
+    void runTick(deps({ fetchFn: () => new Promise(() => {}) }));
+    await vi.waitFor(async () => expect((await db.select().from(messages)).filter((m) => m.status === 'sent')).toHaveLength(3), { timeout: 5000 });
+  });
+});

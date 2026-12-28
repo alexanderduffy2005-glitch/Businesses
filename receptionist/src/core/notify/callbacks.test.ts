@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { createTestDb } from '@/test/db';
+import { breakRow, createTestDb } from '@/test/db';
 import { seedSalon, addCall } from '@/test/fixtures';
 import { businesses, callbacks, calls, inboxItems, openingHours, outbox, type JobSheet } from '@/db/schema';
 import type { Db } from '@/db/client';
@@ -214,5 +214,45 @@ describe('the call-back as a call', () => {
     const [call] = await db.select().from(calls).where(eq(calls.providerCallId, 'out-2'));
     expect(call.direction).toBe('outbound');
     expect((await rows())[0]).toMatchObject({ status: 'done', resultCallId: call.id });
+  });
+});
+
+describe('two runs at once, and bad rows', () => {
+  const direct = async (over: Partial<typeof callbacks.$inferInsert> = {}) => {
+    const call = await hangUp(MON10);
+    return db.insert(callbacks).values({ businessId: s.biz.id, callId: call.id, phone: CALLER, dueAt: plus(MON10, 7), ...over }).returning();
+  };
+
+  it('the database itself refuses a second call-back waiting for the same person', async () => {
+    await direct();
+    await expect(direct()).rejects.toThrow();
+    await direct({ status: 'done', startedAt: MON10 }); // one that is over does not count
+  });
+
+  it('checks again just before ringing that nobody has rung them today', async () => {
+    await direct({ status: 'done', startedAt: plus(MON10, 6) });
+    await direct();
+    const d = new FakeDialler();
+    expect(await start(d, plus(MON10, 7))).toBe(0);
+    expect((await rows()).map((r) => r.reason)).toContain('Already rung back');
+    expect(await db.select().from(inboxItems)).toHaveLength(0);
+  });
+
+  it('one that cannot be saved does not stop the next', async () => {
+    const [bad] = await direct({ dueAt: plus(MON10, 6) });
+    await direct({ phone: '+447700900555' });
+    await breakRow(db, 'callbacks', 'id', bad.id);
+    const d = new FakeDialler();
+    expect(await start(d, plus(MON10, 8))).toBe(1);
+    expect(d.dialled[0].to).toBe('+447700900555');
+  });
+
+  it('reads the clock for each call, so a long run does not ring after closing', async () => {
+    await direct({ dueAt: at('2027-01-04T16:50:00Z') });
+    await direct({ phone: '+447700900555', dueAt: at('2027-01-04T16:51:00Z') });
+    let time = at('2027-01-04T16:55:00Z');
+    const d: Dialler = { name: 'slow', dial: async () => { time = plus(time, 10); return { ok: true, providerCallId: null }; } };
+    expect(await startCallbacks(db, d, () => time, OPTS)).toBe(1);
+    expect((await rows()).find((r) => r.phone === '+447700900555')).toMatchObject({ status: 'queued', dueAt: at('2027-01-05T09:00:00Z') });
   });
 });

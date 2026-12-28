@@ -1,6 +1,6 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { createTestDb } from '@/test/db';
+import { breakRow, createTestDb } from '@/test/db';
 import { seedSalon } from '@/test/fixtures';
 import { businesses, calls, inboxItems } from '@/db/schema';
 import { startCall, endCall, closeStuckCalls, getActiveCall, recordAction, outcomeFor } from './call-lifecycle';
@@ -131,5 +131,16 @@ describe('call lifecycle', () => {
     });
     await endCall(db, end({ transcript: [] })); // a second report changes nothing
     expect((await db.select().from(calls))[0].transcript).toEqual(end().transcript);
+  });
+});
+
+describe('one bad call', () => {
+  it('does not stop the others being closed', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { db } = await setup();
+    const bad = await startCall(db, start({ providerCallId: 'bad' }));
+    await startCall(db, start({ providerCallId: 'good' }));
+    await breakRow(db, 'calls', 'id', bad!.call.id);
+    expect(await closeStuckCalls(db, new Date(t0.getTime() + 61 * 60_000))).toBe(1);
   });
 });

@@ -67,3 +67,29 @@ describe('recordings', () => {
     expect(await retryMissingRecordings(db, store, ok)).toBe(0);
   });
 });
+
+describe('recordings that will not download', () => {
+  /** Never answers, but stops when told to, as a real download does. */
+  const hangs = ((_: string, init?: RequestInit) => new Promise((_ok, no) => {
+    init?.signal?.addEventListener('abort', () => no(new Error('timed out')));
+  })) as unknown as typeof fetch;
+
+  it('are given up on, tried last next time, and dropped after three days', async () => {
+    const db = await createTestDb();
+    const s = await seedSalon(db);
+    const now = new Date('2027-01-04T10:00:00Z');
+    const dead = await addCall(db, s.biz.id, null, { recordingUrl: 'https://r.test/dead.mp3', startedAt: new Date('2027-01-04T09:30:00Z') });
+    const good = await addCall(db, s.biz.id, null, { recordingUrl: 'https://r.test/good.mp3', startedAt: new Date('2027-01-04T09:00:00Z') });
+    const st = { put: async () => {}, get: async () => null };
+    const tried: string[] = [];
+    const fetchFn = ((u: string, init?: RequestInit) => { tried.push(u); return u.includes('dead') ? hangs(u, init) : Promise.resolve(new Response(new Uint8Array([1]))); }) as typeof fetch;
+    const opts = { now, timeoutMs: 20, budgetMs: 10 };
+    expect(await retryMissingRecordings(db, st, fetchFn, opts)).toBe(0); // the dead one used up the time
+    expect(await retryMissingRecordings(db, st, fetchFn, opts)).toBe(1);
+    expect((await db.select().from(calls).where(eq(calls.id, good.id)))[0].recordingPath).toBe(`${good.id}.mp3`);
+    expect((await db.select().from(calls).where(eq(calls.id, dead.id)))[0].recordingPath).toBeNull();
+    tried.length = 0;
+    await retryMissingRecordings(db, st, fetchFn, { ...opts, now: new Date('2027-01-07T09:31:00Z') });
+    expect(tried).toEqual([]);
+  });
+});
