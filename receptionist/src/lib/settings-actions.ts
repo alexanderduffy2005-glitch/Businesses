@@ -2,14 +2,18 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { getDb } from '@/db';
-import { getSessionUser } from '@/lib/session';
+import { getSessionUser, requireFounder } from '@/lib/session';
 import {
   createBusiness, updateBusiness, upsertService, upsertStaff, setOpeningHours, addClosure, removeClosure, setFaqs, createUser,
   ValidationError,
 } from '@/core/setup';
 import { ForbiddenError, NotFoundError } from '@/core/errors';
 import { localDateTime, addDays } from '@/core/time';
-import { parseNotificationsForm, parseServiceForm, parseStaffForm, hoursFrom, parseCallerQuestions } from './settings-forms';
+import { updateCompany } from '@/core/billing/company';
+import { getPayments } from '@/core/billing/payments';
+import { endPlan, sendPaymentLink, setPlan } from '@/core/billing/plans';
+import { playPayment } from '@/core/billing/test-payments';
+import { parsePlanForm, parseNotificationsForm, parseServiceForm, parseStaffForm, hoursFrom, parseCallerQuestions } from './settings-forms';
 
 export type FormState = { ok: boolean; message: string } | null;
 
@@ -110,4 +114,30 @@ export async function createUserAction(businessId: string, _: FormState, f: Form
   return run(async () => createUser(await getDb(), user, {
     email: str(f, 'email'), name: str(f, 'name'), role: str(f, 'role') === 'staff' ? 'staff' : 'owner', businessId, password: str(f, 'password'),
   }), 'User created');
+}
+
+export async function savePlanAction(businessId: string, _: FormState, f: FormData): Promise<FormState> {
+  const user = await getSessionUser();
+  return run(async () => setPlan(await getDb(), getPayments(), user, businessId, parsePlanForm(f), new Date()), 'Plan saved');
+}
+
+export async function sendPaymentLinkAction(businessId: string): Promise<FormState> {
+  const user = await getSessionUser();
+  return run(async () => sendPaymentLink(await getDb(), user, businessId, new Date()), 'Payment link on its way to the owner');
+}
+
+export async function endPlanAction(businessId: string): Promise<FormState> {
+  const user = await getSessionUser();
+  return run(async () => endPlan(await getDb(), getPayments(), user, businessId, new Date()), 'The plan will end');
+}
+
+/** Test mode only: plays the owner's next bill being paid or refused. */
+export async function pretendPaymentAction(businessId: string, what: 'paid' | 'failed'): Promise<FormState> {
+  const { db } = await requireFounder();
+  return run(() => playPayment(db, businessId, what, new Date()), what === 'paid' ? 'Pretended the bill was paid' : 'Pretended the payment failed');
+}
+
+export async function saveCompanyAction(_: FormState, f: FormData): Promise<FormState> {
+  const user = await getSessionUser();
+  return run(async () => updateCompany(await getDb(), user, { name: str(f, 'name'), vatRegistered: f.get('vatRegistered') === 'on' }));
 }

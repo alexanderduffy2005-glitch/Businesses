@@ -1,29 +1,32 @@
 import Link from 'next/link';
-import { asc } from 'drizzle-orm';
 import { requireFounder } from '@/lib/session';
-import { businesses } from '@/db/schema';
+import { billingOverview } from '@/core/billing/view';
+import { displayPhone } from '@/core/phone';
 import { ActionForm } from '@/components/ActionForm';
 import { createBusinessAction } from '@/lib/settings-actions';
 
 export default async function AdminHome() {
   const { db } = await requireFounder();
-  const list = await db.select().from(businesses).orderBy(asc(businesses.name));
+  const list = await billingOverview(db, new Date());
   return (
-    <div className="stack" style={{ maxWidth: 800 }}>
+    <div className="stack" style={{ maxWidth: 1100 }}>
       <h1>Businesses</h1>
-      <table>
-        <thead><tr><th>Name</th><th>Phone line</th><th></th></tr></thead>
+      <div className="scroll"><table>
+        <thead><tr><th>Name</th><th>Phone line</th><th>Plan</th><th>Minutes this month</th><th>Payment</th><th></th></tr></thead>
         <tbody>
           {list.map((b) => (
             <tr key={b.id}>
               <td><Link href={`/admin/${b.id}`}>{b.name}</Link></td>
-              <td>{b.phoneNumber ?? <span className="muted">Not set up</span>}</td>
+              <td>{b.phoneNumber ? displayPhone(b.phoneNumber) : <span className="muted">Not set up</span>}{b.closed ? ' · closed' : b.paused ? ' · paused' : ''}</td>
+              <td>{b.plan ?? <span className="muted">None</span>}</td>
+              <td>{b.included === null ? b.used : `${b.used} of ${b.included}`}</td>
+              <td><span className={b.status === 'Payment failed' ? 'error' : undefined}>{b.status}</span></td>
               <td><Link href={`/b/${b.slug}/calendar`}>Open dashboard</Link></td>
             </tr>
           ))}
-          {list.length === 0 && <tr><td colSpan={3} className="muted">No businesses yet.</td></tr>}
+          {list.length === 0 && <tr><td colSpan={6} className="muted">No businesses yet.</td></tr>}
         </tbody>
-      </table>
+      </table></div>
       <section className="card">
         <h2>New business</h2>
         <ActionForm action={createBusinessAction} submitLabel="Create business">

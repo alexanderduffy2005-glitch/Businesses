@@ -13,6 +13,7 @@ export default async function BusinessLayout({ children, params }: { children: R
     ...(can(user, 'viewCalls') ? [{ href: `${base}/calls`, label: 'Calls' }] : []),
     { href: `${base}/inbox`, label: 'Inbox' },
     { href: `${base}/clients`, label: 'Clients' },
+    ...(can(user, 'viewBilling') ? [{ href: `${base}/billing`, label: 'Billing' }] : []),
     ...(can(user, 'editSettings') ? [{ href: `${base}/settings`, label: 'Settings' }] : []),
   ];
   return (

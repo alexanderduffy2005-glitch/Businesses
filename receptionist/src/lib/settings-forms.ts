@@ -1,4 +1,6 @@
-import type { BusinessPatch, ServiceInput, StaffInput } from '@/core/setup';
+import { parsePence, parsePounds } from '@/core/billing/money';
+import type { PlanInput } from '@/core/billing/plans';
+import { ValidationError, type BusinessPatch, type ServiceInput, type StaffInput } from '@/core/setup';
 import type { CallerQuestion } from '@/db/schema';
 
 /** How many question rows the Phone form can post. */
@@ -69,4 +71,15 @@ export function parseCallerQuestions(f: FormData): CallerQuestion[] {
     });
   }
   return out;
+}
+
+/** There are no default prices, so an empty box is a mistake to point out. */
+export function parsePlanForm(f: FormData): PlanInput {
+  const monthlyPence = parsePounds(str(f, 'monthly'));
+  if (monthlyPence === null) throw new ValidationError('Enter the monthly fee in pounds, like 99 or 99.50');
+  const minutes = str(f, 'minutes').replace(/,/g, '');
+  if (!/^\d+$/.test(minutes)) throw new ValidationError('Enter the minutes included, like 300');
+  const extraPence = parsePence(str(f, 'extra'));
+  if (extraPence === null) throw new ValidationError('Enter the price of an extra minute in pence, like 25');
+  return { monthlyPence, includedMinutes: Number(minutes), extraPence, trialDays: int(f, 'trialDays') };
 }
