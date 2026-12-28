@@ -88,6 +88,8 @@ describe('setup', () => {
       expect(b.phoneNumber).toBe('+441632960001');
       expect((await updateBusiness(db, founder, s.biz.id, { usualNumber: '020 7946 0000' })).usualNumber).toBe('+442079460000');
       expect((await updateBusiness(db, founder, s.biz.id, { usualNumber: null })).usualNumber).toBeNull();
+      expect((await updateBusiness(db, founder, s.biz.id, { textSender: 'Salon1' })).textSender).toBe('Salon1');
+      for (const textSender of ['ab', '123456', 'Salon One', 'TwelveLetter', 'Café']) await expect(updateBusiness(db, founder, s.biz.id, { textSender })).rejects.toThrow('3 to 11 letters or numbers');
       await expect(updateBusiness(db, founder, s.biz.id, { usualNumber: '12' })).rejects.toThrow('Their usual number is not a valid UK number');
     });
 

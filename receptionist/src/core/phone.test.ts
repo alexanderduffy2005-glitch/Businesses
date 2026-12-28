@@ -10,6 +10,8 @@ describe('phone', () => {
   it('shows UK numbers the way people write them', () => {
     expect(displayPhone('+441632960001')).toBe('01632 960001');
     expect(displayPhone('+447700900123')).toBe('07700 900123');
+    expect(displayPhone('+442079460000')).toBe('020 7946 0000');
+    expect(displayPhone('+441214960000')).toBe('0121 496 0000');
     expect(displayPhone('+33612345678')).toBe('+33612345678');
     expect(displayPhone('withheld')).toBe('withheld');
   });

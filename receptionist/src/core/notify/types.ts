@@ -9,7 +9,8 @@ export type MessageKind = 'client.booked' | 'client.moved' | 'client.cancelled' 
   | 'owner.call' | 'owner.weekly' | 'staff.sheet' | 'staff.booked' | 'staff.moved' | 'staff.cancelled' | 'staff.gone'
   | BillingKind;
 
-export type Content = { to: string; fromName: string; replyTo: string | null; subject: string | null; text: string; html: string | null };
+/** sender: the name a text comes from. */
+export type Content = { to: string; fromName: string; sender: string | null; replyTo: string | null; subject: string | null; text: string; html: string | null };
 export type Rendered = { send: Content } | { skip: string };
 
 /** ok: false means certainly not sent. Throwing means it is not known, so it is never retried. */

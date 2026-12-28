@@ -11,4 +11,4 @@ export const isUkMobile = (e164: string): boolean => /^\+447(?:[1-57-9]\d{8}|624
 
 /** "+441632960001" as people write it: "01632 960001". Anything else is left alone. */
 export const displayPhone = (e164: string): string =>
-  (/^\+44\d+$/.test(e164) ? `0${e164.slice(3, 7)} ${e164.slice(7)}` : e164);
+  (/^\+44\d+$/.test(e164) && parsePhoneNumberFromString(e164)?.formatNational()) || e164;

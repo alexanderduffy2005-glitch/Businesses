@@ -18,6 +18,7 @@ import { billingRecipient, billingWords, isBilling } from '../billing/emails';
 import { getCompany } from '../billing/company';
 import { bookingIdsOf, type QueuedBooking } from './queue';
 import { reportWords, weeklyReport } from './report';
+import { textSenderFor } from './text-sender';
 import { REMINDER_ENDS, atUk } from './timing';
 import type { Content, MessageKind, Rendered } from './types';
 import { GONE, Skip, type Ctx, type Words } from './words';
@@ -84,7 +85,7 @@ async function clientWords(c: Ctx): Promise<{ words: Words; to: Client }> {
     'client.reminder': `a reminder of your booking tomorrow, ${time} ${withStaff}`,
     'client.cancelled': `your booking on ${time} is cancelled`,
   };
-  const phone = c.business.phoneNumber && displayPhone(c.business.phoneNumber);
+  const line = c.business.phoneNumber ?? c.business.usualNumber, phone = line && displayPhone(line);
   const tail = `${cancelled ? 'To book again' : 'To change it'}, ${phone ? `call ${phone}` : 'please contact us'}.`;
   const rows: [string, string][] = [['When', time], ...(service ? [['Service', j.service] as [string, string]] : []), ['With', j.staff.name]];
   return { to: j.client, words: { head: `${clip(c.business.name, 50)}: ${said[kind]}`, tail, parts: [{ rows }, { text: tail }] } };
@@ -250,14 +251,14 @@ async function compose(c: Ctx): Promise<Content> {
     // From the founder's company, not the business: the business is the one being billed.
     to = address(c, { mobile: null, email: await billingRecipient(c) });
     words = await billingWords(c);
-    return { to, fromName: oneLine((await getCompany(c.db)).name) || 'AI receptionist', replyTo: null, subject: clip(words.head, 200), ...emailBody(oneLine(words.head), words.parts) };
+    return { to, fromName: oneLine((await getCompany(c.db)).name) || 'AI receptionist', sender: null, replyTo: null, subject: clip(words.head, 200), ...emailBody(oneLine(words.head), words.parts) };
   } else {
     const weekly = m.kind === 'owner.weekly';
     if (!b.notificationPrefs[weekly ? 'weeklyReport' : m.channel]) throw new Skip(OFF);
     to = address(c, { mobile: b.notifyMobile, email: b.notifyEmail });
     words = weekly ? await ownerWeekly(c) : await ownerCall(c);
   }
-  const from = { to, fromName: oneLine(b.name), replyTo: b.notifyEmail };
+  const from = { to, fromName: oneLine(b.name), sender: m.channel === 'sms' ? textSenderFor(b) : null, replyTo: b.notifyEmail };
   if (m.channel === 'sms') return { ...from, subject: null, text: smsText([`${words.head}.`, words.after].filter(Boolean).join(' '), words.tail), html: null };
   return { ...from, subject: clip(words.head, 200), ...emailBody(oneLine(words.head), words.parts) };
 }

@@ -1,6 +1,7 @@
 /** What should be done before a business takes real calls. It reminds the founder; it never stops anything. */
 import type { Business, Subscription } from '@/db/schema';
 import { formatDate } from './billing/dates';
+import { textSenderFor } from './notify/text-sender';
 
 export type GoLiveItem = { label: string; done: boolean; note: string };
 
@@ -12,6 +13,7 @@ export function goLiveList(b: Business, sub: Subscription | null): GoLiveItem[] 
     dated('Privacy page linked from their website', b.privacyLinkedOn, 'Give them the link to their privacy page'),
     { label: 'Phone number set', done: !!b.phoneNumber, note: b.phoneNumber ? '' : 'Add it under Phone' },
     dated("Test call shows the caller's own number", b.callerIdCheckedOn, 'Ring their usual number from a mobile, and look at the number on the call page'),
+    { label: 'Name shown on texts chosen', done: !!b.textSender, note: b.textSender ?? `Without one it will be ${textSenderFor(b)}` },
     { label: 'Payment set up', done: paying, note: paying ? '' : sub?.status === 'awaiting' ? 'Waiting for the owner to enter their card' : 'Set up a plan and send the payment link' },
     ...(b.handlesHealth ? [
       dated('Risk assessment done', b.dpiaDoneOn, 'Needed because callers may mention their health'),

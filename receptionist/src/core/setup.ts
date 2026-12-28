@@ -7,6 +7,7 @@ import {
 } from '@/db/schema';
 import { can, resolveBusinessId, type SessionUser, type Role } from './access';
 import { ForbiddenError, NotFoundError } from './errors';
+import { TEXT_SENDER } from './notify/text-sender';
 import { isUkMobile, normaliseUkPhone } from './phone';
 import { isRealDate } from './time';
 
@@ -69,6 +70,7 @@ const businessPatch = z.object({
   name: z.string().trim().min(1).max(120),
   phoneNumber: z.string().trim().nullable(),
   usualNumber: z.string().trim().nullable(),
+  textSender: z.string().trim().regex(TEXT_SENDER, 'The name shown on texts must be 3 to 11 letters or numbers, with at least one letter').nullable(),
   minNoticeMinutes: z.number().int().min(0).max(60 * 24 * 14),
   cancelNoticeMinutes: z.number().int().min(0).max(60 * 24 * 14),
   maxDaysAhead: z.number().int().min(1).max(365),

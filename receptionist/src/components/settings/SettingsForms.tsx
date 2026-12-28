@@ -6,6 +6,7 @@ import {
 } from '@/lib/settings-actions';
 import { MAX_CALLER_QUESTIONS } from '@/lib/settings-forms';
 import type { Settings } from '@/core/settings';
+import { textSenderFor } from '@/core/notify/text-sender';
 import { displayPhone } from '@/core/phone';
 import { WEEKDAYS, formatShortDate, localDate, addDays } from '@/core/time';
 
@@ -50,6 +51,7 @@ export function SettingsForms({ s, founder }: Props) {
               <label>Book up to (days ahead)<input id="biz-ahead" name="maxDaysAhead" type="number" min={1} defaultValue={s.business.maxDaysAhead} /></label>
             </div>
             <label className="row" style={{ display: 'flex' }}><input id="biz-addr" name="requiresAddress" type="checkbox" style={{ width: 'auto' }} defaultChecked={s.business.requiresAddress} /> Ask callers for their address</label>
+            <label>Name shown on texts (3 to 11 letters or numbers)<input id="biz-text-sender" name="textSender" defaultValue={s.business.textSender ?? ''} placeholder={textSenderFor(s.business)} maxLength={11} /></label>
             <label>Agent name<input id="biz-agent" name="agentName" defaultValue={s.business.agentName} /></label>
             <label>Greeting (leave blank for the standard one)<textarea id="biz-greeting" name="greeting" rows={2} defaultValue={s.business.greeting ?? ''} /></label>
             <label className="row" style={{ display: 'flex' }}><input id="biz-private" name="privateMessages" type="checkbox" style={{ width: 'auto' }} defaultChecked={s.business.privateMessages} /> Keep details out of messages</label>

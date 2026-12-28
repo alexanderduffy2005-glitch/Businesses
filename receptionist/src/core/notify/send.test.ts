@@ -178,13 +178,11 @@ describe('when a client could not be told', () => {
 });
 
 describe('choosing senders', () => {
-  it('only the test senders exist in this version', async () => {
+  it('the test senders accept everything', async () => {
     vi.stubEnv('MESSAGING_MODE', '');
     const t = getSenders();
     expect([t.sms.name, t.email.name, t.dialler.name]).toEqual(['test', 'test', 'test']);
-    expect(await t.sms.send({ to: 'x', fromName: 'x', replyTo: null, subject: null, text: 'x', html: null }, 'k')).toEqual({ ok: true, id: 'test-k' });
-    vi.stubEnv('MESSAGING_MODE', 'live');
-    expect(() => getSenders()).toThrow('Live sending is not available yet');
+    expect(await t.sms.send({ to: 'x', fromName: 'x', sender: null, replyTo: null, subject: null, text: 'x', html: null }, 'k')).toEqual({ ok: true, id: 'test-k' });
   });
 });
 

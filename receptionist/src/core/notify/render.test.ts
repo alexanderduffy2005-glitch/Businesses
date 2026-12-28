@@ -56,6 +56,15 @@ async function bookedCall(over: Partial<typeof bookings.$inferInsert> = {}, jobS
 }
 
 describe('client texts', () => {
+  it('say who they are from and which number to ring, because nobody can reply to a name', async () => {
+    const b = await addBooking(db, s, TUE10), id = { bookingId: b.id };
+    await db.update(businesses).set({ textSender: 'SalonLondon', phoneNumber: null, usualNumber: '+442079460000' });
+    for (const kind of ['client.booked', 'client.moved', 'client.reminder'] as const) {
+      expect(await content(await queue(kind, id))).toMatchObject({ sender: 'SalonLondon', text: expect.stringContaining('call 020 7946 0000') });
+    }
+    expect((await content(await queue('client.booked', { ...id, channel: 'email' }))).sender).toBeNull();
+  });
+
   it('booked, moved, cancelled and reminder', async () => {
     const b = await addBooking(db, s, TUE10);
     const id = { bookingId: b.id };
