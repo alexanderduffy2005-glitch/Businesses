@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseNotificationsForm, parseServiceForm, parseStaffForm, parseCallerQuestions } from './settings-forms';
+import { parseGoLiveForm, parseNotificationsForm, parsePrivacyForm, parseServiceForm, parseStaffForm, parseCallerQuestions } from './settings-forms';
 
 const form = (entries: [string, string][]) => { const f = new FormData(); for (const [k, v] of entries) f.append(k, v); return f; };
 
@@ -49,5 +49,16 @@ describe('settings form parsing', () => {
     expect(parseStaffForm(form([['name', 'Sarah'], ['sendJobSheetsField', '1']])).sendJobSheets).toBe(false);
     const bare = parseStaffForm(form([['name', 'Sarah']]));
     expect([bare.mobile, bare.email, bare.sendJobSheets]).toEqual([undefined, undefined, undefined]);
+  });
+});
+
+describe('privacy and going live', () => {
+  const form = (o: Record<string, string>) => { const f = new FormData(); for (const [k, v] of Object.entries(o)) f.set(k, v); return f; };
+  it('reads the days and the contact; anything that is not a whole number is refused later', () => {
+    expect(parsePrivacyForm(form({ recordingDays: ' 45 ', privacyContact: ' a@b.test ' }))).toEqual({ recordingDays: 45, privacyContact: 'a@b.test' });
+    expect(parsePrivacyForm(form({ recordingDays: '45.5' }))).toEqual({ recordingDays: 0, privacyContact: null });
+  });
+  it('reads the dates, and a blank one means not done yet', () => {
+    expect(parseGoLiveForm(form({ handlesHealth: 'on', agreementSignedOn: '2027-01-04', dpiaDoneOn: '' }))).toEqual({ handlesHealth: true, agreementSignedOn: '2027-01-04', privacyLinkedOn: null, dpiaDoneOn: null });
   });
 });

@@ -1,0 +1,20 @@
+/** What should be done before a business takes real calls. It reminds the founder; it never stops anything. */
+import type { Business, Subscription } from '@/db/schema';
+import { formatDate } from './billing/dates';
+
+export type GoLiveItem = { label: string; done: boolean; note: string };
+
+export function goLiveList(b: Business, sub: Subscription | null): GoLiveItem[] {
+  const dated = (label: string, on: string | null, todo: string): GoLiveItem => ({ label, done: !!on, note: on ? formatDate(on) : todo });
+  const paying = !!sub && ['trial', 'active'].includes(sub.status);
+  return [
+    dated('Agreement signed', b.agreementSignedOn, 'Both of you sign the data processing agreement'),
+    dated('Privacy page linked from their website', b.privacyLinkedOn, 'Give them the link to their privacy page'),
+    { label: 'Phone number set', done: !!b.phoneNumber, note: b.phoneNumber ? '' : 'Add it under Phone' },
+    { label: 'Payment set up', done: paying, note: paying ? '' : sub?.status === 'awaiting' ? 'Waiting for the owner to enter their card' : 'Set up a plan and send the payment link' },
+    ...(b.handlesHealth ? [
+      dated('Risk assessment done', b.dpiaDoneOn, 'Needed because callers may mention their health'),
+      { label: 'Keep details out of messages switched on', done: b.privateMessages, note: b.privateMessages ? '' : 'Switch it on under Business details' },
+    ] : []),
+  ];
+}

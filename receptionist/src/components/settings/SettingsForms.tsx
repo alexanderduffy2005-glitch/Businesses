@@ -1,7 +1,7 @@
 import { ActionForm } from '@/components/ActionForm';
 import {
   saveBusinessAction, saveNotificationsAction, saveServiceAction, saveStaffAction, saveOpeningHoursAction,
-  addClosureAction, removeClosureAction, saveFaqsAction, createUserAction, savePhoneAction,
+  addClosureAction, removeClosureAction, saveFaqsAction, createUserAction, savePhoneAction, savePrivacyAction,
 } from '@/lib/settings-actions';
 import { MAX_CALLER_QUESTIONS } from '@/lib/settings-forms';
 import type { Settings } from '@/core/settings';
@@ -101,6 +101,17 @@ export function SettingsForms({ s, founder }: Props) {
           <label className="row" style={{ display: 'flex' }}>
             <input id="notify-callback" name="callBackHangUps" type="checkbox" style={{ width: 'auto' }} defaultChecked={s.business.callBackHangUps} /> Ring back callers who hang up before getting help
           </label>
+        </ActionForm>
+      </section>
+
+      <section className="card" id="privacy">
+        <h2>Privacy</h2>
+        <ActionForm action={bind(savePrivacyAction) as never}>
+          <div className="row">
+            <label>Keep recordings for (days)<input id="privacy-days" name="recordingDays" type="number" min={30} max={365} required defaultValue={s.business.recordingDays} /></label>
+            <label style={{ flex: 2 }}>Who people contact about their data<input id="privacy-contact" name="privacyContact" maxLength={200} defaultValue={s.business.privacyContact ?? ''} placeholder="An email address or phone number" /></label>
+          </div>
+          <p className="note">Between 30 and 365 days. This and the contact are shown to everyone on your <a href={`/privacy/${s.business.slug}`} target="_blank" rel="noreferrer">privacy page</a>. Link to it from your website.</p>
         </ActionForm>
       </section>
 

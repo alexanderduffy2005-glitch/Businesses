@@ -14,7 +14,7 @@ import { getPayments } from '@/core/billing/payments';
 import { endPlan, sendPaymentLink, setPlan } from '@/core/billing/plans';
 import { playPayment } from '@/core/billing/test-payments';
 import { closeBusiness, reopenBusiness } from '@/core/privacy/closing';
-import { parsePlanForm, parseNotificationsForm, parseServiceForm, parseStaffForm, hoursFrom, parseCallerQuestions } from './settings-forms';
+import { parseGoLiveForm, parsePrivacyForm, parsePlanForm, parseNotificationsForm, parseServiceForm, parseStaffForm, hoursFrom, parseCallerQuestions } from './settings-forms';
 
 export type FormState = { ok: boolean; message: string } | null;
 
@@ -70,6 +70,16 @@ export async function savePhoneAction(businessId: string, _: FormState, f: FormD
 export async function saveNotificationsAction(businessId: string, _: FormState, f: FormData): Promise<FormState> {
   const user = await getSessionUser();
   return run(async () => updateBusiness(await getDb(), user, businessId, parseNotificationsForm(f)));
+}
+
+export async function savePrivacyAction(businessId: string, _: FormState, f: FormData): Promise<FormState> {
+  const user = await getSessionUser();
+  return run(async () => updateBusiness(await getDb(), user, businessId, parsePrivacyForm(f)));
+}
+
+export async function saveGoLiveAction(businessId: string, _: FormState, f: FormData): Promise<FormState> {
+  const user = await getSessionUser();
+  return run(async () => updateBusiness(await getDb(), user, businessId, parseGoLiveForm(f)));
 }
 
 export async function saveServiceAction(businessId: string, _: FormState, f: FormData): Promise<FormState> {

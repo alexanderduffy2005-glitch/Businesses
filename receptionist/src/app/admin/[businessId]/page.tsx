@@ -6,12 +6,14 @@ import { lastPeriod } from '@/core/billing/periods';
 import { liveSubscription } from '@/core/billing/plans';
 import { testMode } from '@/core/billing/test-payments';
 import { ActionButton } from '@/components/ActionButton';
+import { ActionForm } from '@/components/ActionForm';
 import { ConfirmDelete } from '@/components/ConfirmDelete';
 import { formatDate, lastDay } from '@/core/billing/dates';
 import { billingEmail } from '@/core/billing/emails';
 import { deletedOn, upcomingBookings } from '@/core/privacy/closing';
 import { formatDateTime, localDate } from '@/core/time';
-import { closeBusinessAction, pausePhoneAction, reopenBusinessAction } from '@/lib/settings-actions';
+import { goLiveList } from '@/core/go-live';
+import { closeBusinessAction, pausePhoneAction, reopenBusinessAction, saveGoLiveAction } from '@/lib/settings-actions';
 import { PlanForm } from '@/components/settings/PlanForm';
 import { SettingsForms } from '@/components/settings/SettingsForms';
 
@@ -30,8 +32,22 @@ export default async function AdminBusiness({ params }: { params: Promise<{ busi
         <Link className="btn" href={`/b/${s.business.slug}/calendar`}>Open dashboard</Link>
       </div>
       <nav className="row" aria-label="Sections">
-        {['details', 'plan', 'line', 'notifications', 'hours', 'services', 'staff', 'closures', 'faqs', 'users', 'close'].map((x) => <a key={x} href={`#${x}`}>{x[0].toUpperCase() + x.slice(1)}</a>)}
+        {['ready', 'details', 'plan', 'line', 'notifications', 'privacy', 'hours', 'services', 'staff', 'closures', 'faqs', 'users', 'close'].map((x) => <a key={x} href={`#${x}`}>{x[0].toUpperCase() + x.slice(1)}</a>)}
       </nav>
+      <section className="card stack" id="ready" style={{ maxWidth: 900 }}>
+        <h2>Ready to go live</h2>
+        <ul className="checks">
+          {goLiveList(s.business, sub).map((x) => <li key={x.label}><span aria-hidden>{x.done ? '✓' : '○'}</span> {x.label}{x.note && <span className="muted"> · {x.note}</span>}<span className="sr">{x.done ? ' (done)' : ' (still to do)'}</span></li>)}
+        </ul>
+        <ActionForm action={saveGoLiveAction.bind(null, businessId)}>
+          <label className="row" style={{ display: 'flex' }}><input id="live-health" name="handlesHealth" type="checkbox" style={{ width: 'auto' }} defaultChecked={s.business.handlesHealth} /> Callers may talk about their health</label>
+          <div className="row">
+            <label>Agreement signed on<input id="live-agreement" name="agreementSignedOn" type="date" defaultValue={s.business.agreementSignedOn ?? ''} /></label>
+            <label>Privacy page linked on<input id="live-linked" name="privacyLinkedOn" type="date" defaultValue={s.business.privacyLinkedOn ?? ''} /></label>
+            <label>Risk assessment done on<input id="live-dpia" name="dpiaDoneOn" type="date" defaultValue={s.business.dpiaDoneOn ?? ''} /></label>
+          </div>
+        </ActionForm>
+      </section>
       <section className="card" id="plan" style={{ maxWidth: 900 }}>
         <h2>Plan</h2>
         <PlanForm businessId={businessId} sub={sub} from={sub ? (await lastPeriod(db, sub.id))?.endsOn ?? null : null} vat={(await getCompany(db)).vatRegistered} testMode={testMode()} />

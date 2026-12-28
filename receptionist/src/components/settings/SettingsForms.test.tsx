@@ -9,7 +9,7 @@ import { SettingsForms } from './SettingsForms';
 
 vi.mock('@/lib/settings-actions', () => Object.fromEntries([
   'saveBusinessAction', 'saveNotificationsAction', 'saveServiceAction', 'saveStaffAction', 'saveOpeningHoursAction',
-  'addClosureAction', 'removeClosureAction', 'saveFaqsAction', 'createUserAction', 'savePhoneAction',
+  'addClosureAction', 'removeClosureAction', 'saveFaqsAction', 'createUserAction', 'savePhoneAction', 'savePrivacyAction',
 ].map((k) => [k, vi.fn(async () => null)])));
 
 async function settings(patch: Partial<Settings['business']> = {}): Promise<Settings> {
