@@ -1,7 +1,10 @@
 /** Whether the app is working, and what is wrong if not. */
-import { and, count, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
+import { and, count, eq, gt, gte, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import type { Db } from '@/db/client';
-import { calls, messages, systemState } from '@/db/schema';
+import { businesses, calls, messages, systemState } from '@/db/schema';
+import { DELETED } from './clients';
+import { KEEP_DAYS } from './privacy/dates';
+import { KEEP_TRYING_MS } from './voice/recordings';
 
 const RUN = 'every-minute job';
 const LATE_MS = 5 * 60_000, HOUR_MS = 3600_000, DAY_MS = 24 * HOUR_MS;
@@ -43,6 +46,17 @@ export async function health(db: Db, now: Date): Promise<{ ok: boolean; why: ('d
 
 export type Problem = { key: string; text: string };
 
+/** Whether something is still here two days after the clean-up should have removed it: one bad night puts itself right. */
+async function overdue(db: Db, now: Date): Promise<boolean> {
+  const at = now.toISOString(), before = new Date(now.getTime() - 2 * DAY_MS);
+  const [call] = await db.select({ id: calls.id }).from(calls).innerJoin(businesses, eq(businesses.id, calls.businessId)).where(or(
+    and(or(isNotNull(calls.recordingPath), isNotNull(calls.recordingUrl)), sql`${calls.startedAt} < ${at}::timestamptz - make_interval(days => ${businesses.recordingDays} + 2)`),
+    and(lt(calls.erasedAt, before), ne(calls.fromNumber, DELETED)),
+  )).limit(1);
+  const [business] = await db.select({ id: businesses.id }).from(businesses).where(lt(businesses.closedAt, new Date(before.getTime() - KEEP_DAYS * DAY_MS))).limit(1);
+  return !!call || !!business;
+}
+
 /** What the founder should look at. The words never name anyone: they are emailed. */
 export async function findProblems(db: Db, now: Date): Promise<Problem[]> {
   const found: Problem[] = [];
@@ -53,10 +67,19 @@ export async function findProblems(db: Db, now: Date): Promise<Problem[]> {
   const [{ lost }] = await db.select({ lost: count() }).from(messages)
     .where(and(inArray(messages.status, ['failed', 'unsure']), gt(messages.dueAt, new Date(now.getTime() - DAY_MS))));
   if (Number(lost)) found.push({ key: 'messages', text: 'Some texts or emails did not go through in the last day.' });
+  // Only a problem at our end is tried again, and a second refusal is not a blip. The last try is an hour away: too long to wait.
+  const [{ refused }] = await db.select({ refused: count() }).from(messages).where(and(eq(messages.status, 'queued'), isNotNull(messages.error), gte(messages.attempts, 2)));
+  if (Number(refused)) found.push({ key: 'refused', text: 'Texts or emails are failing. We are still trying to send them.' });
+  const endedAnHourAgo = sql`${calls.startedAt} + make_interval(secs => coalesce(${calls.durationSeconds}, 0)) < ${new Date(now.getTime() - HOUR_MS).toISOString()}::timestamptz`;
   const [{ late }] = await db.select({ late: count() }).from(calls).where(and(
     eq(calls.status, 'ended'), inArray(calls.summaryStatus, ['pending', 'failed']), isNull(calls.erasedAt),
-    sql`${calls.startedAt} + make_interval(secs => coalesce(${calls.durationSeconds}, 0)) < ${new Date(now.getTime() - HOUR_MS).toISOString()}::timestamptz`,
+    endedAnHourAgo,
   ));
   if (Number(late)) found.push({ key: 'job-sheets', text: 'A call ended more than an hour ago and still has no job sheet.' });
+  const [{ unsaved }] = await db.select({ unsaved: count() }).from(calls).where(and(
+    isNotNull(calls.recordingUrl), isNull(calls.recordingPath), isNull(calls.erasedAt), gt(calls.startedAt, new Date(now.getTime() - KEEP_TRYING_MS)), endedAnHourAgo,
+  ));
+  if (Number(unsaved)) found.push({ key: 'recordings', text: 'The recording of a call has not been saved, more than an hour after it ended. We keep trying for three days.' });
+  if (await overdue(db, now)) found.push({ key: 'not-deleted', text: 'Something that should have been deleted is still here. The nightly clean-up tries again each night.' });
   return found;
 }

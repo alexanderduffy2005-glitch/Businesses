@@ -106,6 +106,7 @@ npx tsx --env-file=.env.live scripts/create-founder.ts you@yourname.co.uk "Your 
 - [ ] In the app, open **Approved list**. Add yourself, with the mobile you will ring from and your email. Add anyone who has agreed to help. *You should see each name.*
 - [ ] Under **Businesses**, create a practice one, such as "Practice Salon". *It should say **Practice** beside its name.*
 - [ ] Fill in its opening hours, staff and services. Under **Phone**, put in your Twilio number. *You should see "Phone number set" ticked.*
+- [ ] Under **Notifications**, put in a mobile and an email to act as the owner. They must be on the approved list too, or nothing will arrive. *You should see them saved.*
 
 ## Step 8: turn on real messages
 

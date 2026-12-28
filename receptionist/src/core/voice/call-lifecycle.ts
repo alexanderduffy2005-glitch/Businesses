@@ -3,7 +3,7 @@ import { and, eq, isNull, lt, sql } from 'drizzle-orm';
 import type { Db } from '@/db/client';
 import { businesses, calls, clients, inboxItems, type CallAction, type CallRow } from '@/db/schema';
 import type { CallOutcome } from '../calls';
-import { normaliseUkPhone } from '../phone';
+import { callerNumber, normaliseUkPhone } from '../phone';
 import { each } from '../run';
 import { mayReach } from '../stage';
 import type { CallEnd, CallStart } from './types';
@@ -30,7 +30,7 @@ export async function startCall(db: Db, e: CallStart): Promise<ActiveCall | null
   const [biz] = await db.select({ id: businesses.id, stage: businesses.stage, usual: businesses.usualNumber, paused: businesses.phonePausedAt, closed: businesses.closedAt }).from(businesses).where(eq(businesses.phoneNumber, to));
   if (!biz) return null;
   // Some networks show the number that forwarded the call. Taken as the caller's, it would make strangers one client.
-  const shown = e.fromNumber ? normaliseUkPhone(e.fromNumber) ?? e.fromNumber : null;
+  const shown = callerNumber(e.fromNumber);
   const from = shown === to || shown === biz.usual ? null : shown;
   const known = () => db.select().from(calls).where(and(eq(calls.providerCallId, e.providerCallId), eq(calls.businessId, biz.id)));
   if (biz.paused || biz.closed || !(await mayReach(db, biz, from ?? ''))) {

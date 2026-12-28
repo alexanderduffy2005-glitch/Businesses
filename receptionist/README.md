@@ -161,7 +161,7 @@ Drafts of the paperwork are in `../docs/legal/`: an agreement for each business,
 
 ## Practice and live
 
-- A new business starts in **Practice**. Only people on the **Approved list** can ring it, and only they get its messages. Anyone else hears a short message, and nothing about their call is kept.
+- A new business starts in **Practice**. Only people on the **Approved list** can ring it, and only they get its messages. Anyone else hears a short message, and the app keeps nothing about their call.
 - **Go live**, on the business's page, shows what is still to do, then lets anyone ring. You can go **Back to practice** at any time.
 - A live business never rings back people who hung up until you put a date under **Your company** for when a solicitor agreed to it. Until then the owner is asked to ring them.
 - **System** shows whether the every-minute job is running, what is failing, and which parts are real. You are emailed about problems.
@@ -173,7 +173,7 @@ Drafts of the paperwork are in `../docs/legal/`: an agreement for each business,
 - `/api/health` says only whether all is well, for an uptime checker.
 - Vapi calls `/api/voice/vapi` with the header `x-vapi-secret`, set to `VAPI_WEBHOOK_SECRET`. Requests without it are refused.
 - Recordings are in private storage. The app checks who is asking, then gives a link that works for 60 seconds.
-- After restoring a backup, run `npm run after-restore`: it deletes again whoever was deleted since, and stops messages that have probably gone already.
+- To restore a backup, first set `MESSAGING_MODE` to `test`, or yesterday's reminders and job sheets could go out again. Then restore, and run `npm run after-restore`: it deletes again whoever was deleted since, and stops messages that have probably gone already.
 - Still to come: deleting the copies held by the phone, text and email companies; news of whether a message arrived; correcting a client's details; and real payments.
 
 ## Where things are

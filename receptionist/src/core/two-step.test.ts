@@ -85,6 +85,13 @@ describe('setting it up', () => {
     await expect(stopTwoStep(db, id, code, NOW)).rejects.toThrow('Too many');
   });
 
+  it('even when the guesses arrive together', async () => {
+    const { secret } = await startTwoStep(db, id);
+    await confirmTwoStep(db, id, codeAt(secret, step), NOW);
+    const all = await Promise.allSettled(Array.from({ length: 40 }, () => stopTwoStep(db, id, 'nope', NOW)));
+    expect(all.filter((r) => r.status === 'rejected' && !String(r.reason).includes('Too many')).length).toBeLessThanOrEqual(5);
+  });
+
   it('a founder with no phone and no codes can be let back in from the hosting side, and is signed out everywhere', async () => {
     const { secret } = await startTwoStep(db, id);
     await confirmTwoStep(db, id, codeAt(secret, step), NOW);

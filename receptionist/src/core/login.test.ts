@@ -51,6 +51,18 @@ describe('signing in', () => {
     expect(await login({ code: code(secret, later(1000)) }, later(1000))).toMatchObject({ ok: true });
   });
 
+  it('guesses that arrive together are limited too, and the right password alone counts as nothing', async () => {
+    const { secret } = await startTwoStep(db, olivia);
+    await confirmTwoStep(db, olivia, code(secret, NOW), NOW);
+    for (let i = 0; i < 8; i++) expect(await login()).toEqual({ ok: false, why: 'code-needed' });
+    const all = await Promise.all(Array.from({ length: 40 }, (_, i) => login({ code: String(100_000 + i), ip: `2.2.2.${i}` })));
+    expect(all.filter((r) => !r.ok && r.why === 'code-wrong').length).toBeLessThanOrEqual(5);
+  });
+
+  it('signing in properly leaves nothing counted against the address', async () => {
+    for (let i = 0; i < 35; i++) expect(await login()).toMatchObject({ ok: true });
+  });
+
   it('thirty wrong from one address lock that address, but not its emails elsewhere', async () => {
     for (let i = 0; i < 30; i++) await login({ email: `x${i}@example.com`, password: 'wrong' });
     expect(await login()).toEqual({ ok: false, why: 'too-many' });

@@ -5,7 +5,7 @@ import QRCode from 'qrcode';
 import type { Db } from '@/db/client';
 import { users, type User } from '@/db/schema';
 import { NotFoundError } from './errors';
-import { clearFailures, noteFailure, tooMany } from './rate-limit';
+import { clearFailures, startTries } from './rate-limit';
 import { authSecret, checkSecret } from './secret';
 import { ValidationError } from './setup';
 
@@ -128,11 +128,8 @@ export async function stopTwoStep(db: Db, userId: string, code: string, now: Dat
   const u = await get(db, userId);
   if (!u.twoStepOnAt) return;
   const guesses = `two-step:${userId}`;
-  if (await tooMany(db, guesses, 5, now)) throw new ValidationError('Too many tries. Wait 15 minutes.');
-  if (!(await spendCode(db, u, code, now))) {
-    await noteFailure(db, guesses, now);
-    throw new ValidationError(WRONG);
-  }
+  if (!(await startTries(db, [[guesses, 5]], now))) throw new ValidationError('Too many tries. Wait 15 minutes.');
+  if (!(await spendCode(db, u, code, now))) throw new ValidationError(WRONG);
   await clearFailures(db, guesses);
   await db.update(users).set(OFF).where(eq(users.id, userId));
 }

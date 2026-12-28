@@ -32,12 +32,16 @@ After each call, open **Calls** in the business's dashboard. Read the job sheet 
 | [ ] 17 | Get a friend with a strong accent to ring | It gets their name and number right, or asks again |
 | [ ] 18 | Talk over it, change your mind, then change it back | The booking matches the last thing you said |
 | [ ] 19 | Ring with your number hidden (dial 141 first) | You hear "This is a practice line and isn't taking calls yet" |
-| [ ] 20 | Ring from a phone that isn't on the list | The same message. Nothing about that call is kept |
+| [ ] 20 | Ring from a phone that isn't on the list | The same message, and nothing about that call in the app. (Twilio and Vapi keep their own record that it rang) |
 
 **Also try these once:**
 - [ ] Leave the number alone for an hour, then ring. *It should still answer within about 3 seconds.*
 - [ ] Stay on for as long as you can. *It should start to finish the call after 12 minutes, and end it by 15.*
 - [ ] Play that recording, and skip to the middle and the end. *It should play from there.*
 - [ ] On the business's page, close a spare practice business and download its data. *You should get one file that opens.*
+
+## Before you press Go live
+
+- [ ] While the business is **still in Practice**, cancel every practice booking in its calendar. Once it is live, anyone with a booking to come gets a real reminder, even if you made their number up. The **Go live** button tells you how many are left. *You should see no practice bookings from today onwards.*
 
 When you have finished, tell me what went wrong. Each fault becomes a fix with its own test, and then we do the last 10 again.

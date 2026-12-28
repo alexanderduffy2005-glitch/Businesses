@@ -4,7 +4,7 @@ import { eq } from 'drizzle-orm';
 import type { Db } from '@/db/client';
 import { users, type User } from '@/db/schema';
 import type { SessionUser } from './access';
-import { clearFailures, noteFailure, tooMany } from './rate-limit';
+import { clearFailures, dropTries, startTries } from './rate-limit';
 import { spendCode } from './two-step';
 
 const PER_EMAIL = 5, PER_ADDRESS = 30;
@@ -19,21 +19,17 @@ export type LoginResult = { ok: true; user: User } | { ok: false; why: 'wrong' |
 export async function checkLogin(db: Db, r: { email: string; password: string; code: string; ip: string }, now: Date): Promise<LoginResult> {
   const email = r.email.trim().toLowerCase();
   if (!email || !r.password) return { ok: false, why: 'wrong' };
-  const [byEmail, byAddress] = [emailKey(email), `ip:${r.ip}`];
-  if (await tooMany(db, byEmail, PER_EMAIL, now) || await tooMany(db, byAddress, PER_ADDRESS, now)) return { ok: false, why: 'too-many' };
-  const wrong = async (why: 'wrong' | 'code-wrong'): Promise<LoginResult> => {
-    await noteFailure(db, byEmail, now);
-    await noteFailure(db, byAddress, now);
-    return { ok: false, why };
-  };
+  const tries = await startTries(db, [[emailKey(email), PER_EMAIL], [`ip:${r.ip}`, PER_ADDRESS]], now);
+  if (!tries) return { ok: false, why: 'too-many' };
   const [u] = await db.select().from(users).where(eq(users.email, email));
   const right = await bcrypt.compare(r.password, u?.passwordHash ?? NOBODY);
-  if (!u || !right) return wrong('wrong');
+  if (!u || !right) return { ok: false, why: 'wrong' };
   if (u.twoStepOnAt) {
-    if (!r.code.trim()) return { ok: false, why: 'code-needed' };
-    if (!(await spendCode(db, u, r.code, now))) return wrong('code-wrong');
+    if (!r.code.trim()) { await dropTries(db, tries); return { ok: false, why: 'code-needed' }; }
+    if (!(await spendCode(db, u, r.code, now))) return { ok: false, why: 'code-wrong' };
   }
-  await clearFailures(db, byEmail);
+  await dropTries(db, tries);
+  await clearFailures(db, emailKey(email));
   return { ok: true, user: u };
 }
 

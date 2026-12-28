@@ -76,7 +76,8 @@ async function readUpTo(res: Response, max: number): Promise<Uint8Array> {
   return new Uint8Array(Buffer.concat(parts));
 }
 
-const DOWNLOAD_MS = 20_000, BUDGET_MS = 30_000, GIVE_UP_MS = 3 * 24 * 3600_000;
+const DOWNLOAD_MS = 20_000, BUDGET_MS = 30_000;
+export const KEEP_TRYING_MS = 3 * 24 * 3600_000;
 
 /** Downloads a call's recording and stores it. Returns false (and changes nothing) if the download fails. */
 export async function copyRecording(db: Db, callId: string, url: string, store: RecordingStore, fetchFn: typeof fetch = fetch, timeoutMs = DOWNLOAD_MS): Promise<boolean> {
@@ -102,7 +103,7 @@ export async function retryMissingRecordings(db: Db, store: RecordingStore, fetc
   { now = new Date(), timeoutMs = DOWNLOAD_MS, budgetMs = BUDGET_MS } = {}): Promise<number> {
   const stopAt = Date.now() + budgetMs;
   const rows = await db.select({ id: calls.id, url: calls.recordingUrl }).from(calls)
-    .where(and(isNotNull(calls.recordingUrl), isNull(calls.recordingPath), gt(calls.startedAt, new Date(now.getTime() - GIVE_UP_MS))))
+    .where(and(isNotNull(calls.recordingUrl), isNull(calls.recordingPath), gt(calls.startedAt, new Date(now.getTime() - KEEP_TRYING_MS))))
     .orderBy(asc(calls.recordingAttempts), desc(calls.startedAt));
   let n = 0;
   await each('recording', rows, async (r) => {

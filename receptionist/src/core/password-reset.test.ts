@@ -8,7 +8,7 @@ import { findText } from '@/test/find-text';
 import { seedSalon } from '@/test/fixtures';
 import { checkLogin } from './login';
 import type { Content, MessageSender, SendResult } from './notify/types';
-import { askReset, resetPassword } from './password-reset';
+import { askReset, resetPassword, setPassword } from './password-reset';
 
 const NOW = new Date('2027-01-04T09:00:00Z');
 const later = (minutes: number) => new Date(NOW.getTime() + minutes * 60_000);
@@ -96,5 +96,21 @@ describe('a forgotten password', () => {
   });
   it('nonsense is just expired', async () => {
     for (const t of ['', 'x', '../..', 'a'.repeat(5000)]) expect(await resetPassword(db, t, 'new-password', NOW)).toBe('expired');
+  });
+});
+
+describe('a password set from the hosting side, for when no email can arrive', () => {
+  it('works, signs that login out everywhere, and ends any link already sent', async () => {
+    await ask();
+    await setPassword(db, ' Olivia@Example.com', 'brand-new-one');
+    expect(await user()).toMatchObject({ sessionVersion: 1 });
+    expect(await signIn('brand-new-one')).toMatchObject({ ok: true });
+    expect(await signIn('old-password')).toMatchObject({ ok: false });
+    expect(await resetPassword(db, token(), 'someone-else', later(1))).toBe('expired');
+  });
+  it('needs a login that exists and a long enough password', async () => {
+    await expect(setPassword(db, 'nobody@example.com', 'brand-new-one')).rejects.toThrow('No login has that email address');
+    await db.update(users).set({ role: 'founder', businessId: null }).where(eq(users.id, id));
+    await expect(setPassword(db, 'olivia@example.com', 'elevenchars')).rejects.toThrow('at least 12 characters');
   });
 });

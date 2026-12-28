@@ -21,3 +21,14 @@ export function goLiveList(b: Business, sub: Subscription | null): GoLiveItem[] 
     ] : []),
   ];
 }
+
+/** What the founder is asked before a business goes live. */
+export function goLiveQuestion(todo: string[], coming: number): string {
+  const [are, clients, reminders, any] = coming === 1
+    ? ['1 booking is', 'That client', 'a real reminder', 'it was'] : [`${coming} bookings are`, 'Those clients', 'real reminders', 'any were'];
+  const parts = [
+    ...(todo.length ? [`Still to do:\n${todo.map((x) => `- ${x}`).join('\n')}`] : []),
+    ...(coming ? [`${are} still to come. ${clients} will get ${reminders}. If ${any} only for practice, press Cancel and cancel ${coming === 1 ? 'it' : 'them'} in the calendar first.`] : []),
+  ];
+  return parts.length ? [...parts, 'Go live anyway?'].join('\n\n') : 'Go live? Anyone will be able to ring, and clients will get real messages.';
+}

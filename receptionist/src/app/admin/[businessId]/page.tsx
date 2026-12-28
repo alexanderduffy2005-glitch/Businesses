@@ -12,7 +12,7 @@ import { formatDate, lastDay } from '@/core/billing/dates';
 import { billingEmail } from '@/core/billing/emails';
 import { deletedOn, upcomingBookings } from '@/core/privacy/closing';
 import { formatDateTime, localDate } from '@/core/time';
-import { goLiveList } from '@/core/go-live';
+import { goLiveList, goLiveQuestion } from '@/core/go-live';
 import { closeBusinessAction, pausePhoneAction, reopenBusinessAction, saveGoLiveAction } from '@/lib/settings-actions';
 import { setStageAction } from '@/lib/stage-actions';
 import { hasUnpaid } from '@/core/billing/view';
@@ -55,8 +55,8 @@ export default async function AdminBusiness({ params }: { params: Promise<{ busi
           ? <><strong>This business is live.</strong> Anyone can ring it, and its clients get real messages.</>
           : <><strong>This business is practising.</strong> Only people on the <Link href="/admin/approved">approved list</Link> can ring it, and only they get its messages.</>}</p>
         {live
-          ? <ActionButton action={setStageAction.bind(null, businessId, 'practice')} className="danger" confirm="Go back to practice? Everyone who is not on the approved list will be turned away.">Back to practice</ActionButton>
-          : <ActionButton action={setStageAction.bind(null, businessId, 'live')} confirm={todo.length ? `Still to do:\n${todo.map((x) => `- ${x}`).join('\n')}\n\nGo live anyway?` : 'Go live? Anyone will be able to ring, and clients will get real messages.'}>Go live</ActionButton>}
+          ? <ActionButton action={setStageAction.bind(null, businessId, 'practice')} className="danger" confirm="Go back to practice? Everyone who is not on the approved list will be turned away, and will get no more messages, reminders included.">Back to practice</ActionButton>
+          : <ActionButton action={setStageAction.bind(null, businessId, 'live')} confirm={goLiveQuestion(todo, coming)}>Go live</ActionButton>}
       </section>
       <section className="card" id="plan" style={{ maxWidth: 900 }}>
         <h2>Plan</h2>

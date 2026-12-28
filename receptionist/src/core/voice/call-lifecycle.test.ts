@@ -33,6 +33,11 @@ describe('a number that is not the caller’s', () => {
     const { db } = await setup();
     expect(await startCall(db, start({ fromNumber: NUMBER }))).toMatchObject({ callerNumber: null, call: { fromNumber: 'withheld' } });
   });
+  it.each(['+266696687', '+7378742833', '+2562533', '+8656696', '+86282452253', '86282452253', 'anonymous', 'Restricted', 'sip:x@example.com', ''])('nor is %j, which networks show for a hidden number', async (fromNumber) => {
+    const { db, s } = await setup();
+    await db.insert(clients).values({ businessId: s.biz.id, name: 'Wrongly Joined', phone: '+86282452253' });
+    expect(await startCall(db, start({ fromNumber }))).toMatchObject({ callerNumber: null, call: { fromNumber: 'withheld', clientId: null } });
+  });
   it('anyone else is themselves', async () => {
     const { db } = await setup();
     expect(await startCall(db, start({ fromNumber: '07700 900999' }))).toMatchObject({ callerNumber: '+447700900999', call: { fromNumber: '+447700900999' } });

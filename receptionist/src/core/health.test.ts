@@ -1,12 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Db } from '@/db/client';
-import { messages } from '@/db/schema';
+import { eq } from 'drizzle-orm';
+import { businesses, calls, messages } from '@/db/schema';
 import { createTestDb } from '@/test/db';
 import { addCall, seedSalon } from '@/test/fixtures';
 
 const get = vi.hoisted(() => ({ db: null as unknown }));
 vi.mock('@/db', () => ({ getDb: async () => { if (!get.db) throw new Error('DATABASE_URL is not set'); return get.db; } }));
 import { GET } from '@/app/api/health/route';
+import { DELETED } from './clients';
 import { findProblems, health, lastRun, noteRun } from './health';
 
 const NOW = new Date('2027-01-04T10:00:00Z');
@@ -67,5 +69,40 @@ describe('problems', () => {
     expect(await keys()).toEqual([]);
     await call({ startedAt: later(-120), summaryStatus: 'failed' });
     expect(await findProblems(db, NOW)).toEqual([{ key: 'job-sheets', text: 'A call ended more than an hour ago and still has no job sheet.' }]);
+  });
+  it('messages refused twice over are a problem at once, not only when the last try fails', async () => {
+    const m = { businessId: s.biz.id, groupKey: 'g', audience: 'client' as const, channel: 'sms' as const, kind: 'client.booked', dueAt: later(5) };
+    await db.insert(messages).values([{ ...m, key: 'new' }, { ...m, key: 'blip', attempts: 1, error: 'refused (429)' }]);
+    expect(await keys()).toEqual([]);
+    await db.insert(messages).values({ ...m, key: 'x', attempts: 2, error: 'refused (401)' });
+    expect(await findProblems(db, NOW)).toEqual([{ key: 'refused', text: 'Texts or emails are failing. We are still trying to send them.' }]);
+  });
+  it('a recording not saved an hour after its call, for as long as we keep trying', async () => {
+    const call = (over: Parameters<typeof addCall>[3]) => addCall(db, s.biz.id, null, { durationSeconds: 60, recordingUrl: 'https://r.test/a', ...over });
+    await call({ startedAt: later(-30) });
+    await call({ startedAt: later(-120), recordingPath: 'a.mp3' });
+    await call({ startedAt: later(-120), recordingUrl: null });
+    await call({ startedAt: later(-60 * 24 * 4) });
+    expect(await keys()).toEqual([]);
+    await call({ startedAt: later(-120) });
+    expect(await findProblems(db, NOW)).toEqual([{ key: 'recordings', text: 'The recording of a call has not been saved, more than an hour after it ended. We keep trying for three days.' }]);
+  });
+  it('anything still here two days after it should have been deleted', async () => {
+    const day = 60 * 24, call = (over: Parameters<typeof addCall>[3]) => addCall(db, s.biz.id, null, { recordingPath: 'a.mp3', ...over });
+    const PROBLEM = [{ key: 'not-deleted', text: 'Something that should have been deleted is still here. The nightly clean-up tries again each night.' }];
+    await call({ startedAt: later(-91 * day) });
+    await call({ startedAt: later(-95 * day), recordingPath: null });
+    await call({ startedAt: later(-day), erasedAt: later(-day) });
+    await call({ startedAt: later(-9 * day), erasedAt: later(-9 * day), fromNumber: DELETED });
+    await db.update(businesses).set({ closedAt: later(-31 * day) }).where(eq(businesses.id, s.biz.id));
+    expect(await keys()).toEqual([]);
+    const old = await call({ startedAt: later(-93 * day) });
+    expect(await findProblems(db, NOW)).toEqual(PROBLEM);
+    await db.update(calls).set({ recordingPath: null, erasedAt: later(-3 * day) }).where(eq(calls.id, old.id));
+    expect(await findProblems(db, NOW)).toEqual(PROBLEM);
+    await db.update(calls).set({ fromNumber: DELETED }).where(eq(calls.id, old.id));
+    expect(await keys()).toEqual([]);
+    await db.update(businesses).set({ closedAt: later(-33 * day) }).where(eq(businesses.id, s.biz.id));
+    expect(await findProblems(db, NOW)).toEqual(PROBLEM);
   });
 });
