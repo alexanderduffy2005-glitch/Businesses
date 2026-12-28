@@ -13,6 +13,7 @@ import { updateCompany } from '@/core/billing/company';
 import { getPayments } from '@/core/billing/payments';
 import { endPlan, sendPaymentLink, setPlan } from '@/core/billing/plans';
 import { playPayment } from '@/core/billing/test-payments';
+import { closeBusiness, reopenBusiness } from '@/core/privacy/closing';
 import { parsePlanForm, parseNotificationsForm, parseServiceForm, parseStaffForm, hoursFrom, parseCallerQuestions } from './settings-forms';
 
 export type FormState = { ok: boolean; message: string } | null;
@@ -119,6 +120,16 @@ export async function createUserAction(businessId: string, _: FormState, f: Form
 export async function pausePhoneAction(businessId: string, paused: boolean): Promise<FormState> {
   const user = await getSessionUser();
   return run(async () => setPhonePaused(await getDb(), user, businessId, paused, new Date()), paused ? 'Phone line paused' : 'Phone line is on');
+}
+
+export async function closeBusinessAction(businessId: string, typed: string): Promise<FormState> {
+  const user = await getSessionUser();
+  return run(async () => closeBusiness(await getDb(), getPayments(), user, businessId, typed, new Date()), 'Closed');
+}
+
+export async function reopenBusinessAction(businessId: string): Promise<FormState> {
+  const user = await getSessionUser();
+  return run(async () => reopenBusiness(await getDb(), user, businessId), 'Open again');
 }
 
 export async function savePlanAction(businessId: string, _: FormState, f: FormData): Promise<FormState> {

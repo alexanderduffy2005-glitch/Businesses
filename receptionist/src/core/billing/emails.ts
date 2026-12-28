@@ -5,9 +5,10 @@ import { businesses, invoices, subscriptions, users } from '@/db/schema';
 import type { EmailPart } from '../notify/format';
 import type { BillingKind } from '../notify/types';
 import { GONE, Skip, type Ctx, type Words } from '../notify/words';
+import { deletedOn } from '../privacy/dates';
 import { localDate } from '../time';
 import { getCompany } from './company';
-import { formatDate } from './dates';
+import { formatDate, lastDay } from './dates';
 import { formatPence, perMinute, planLine } from './money';
 import { currentPeriod } from './periods';
 import { toMinutes, usedSeconds } from './usage';
@@ -107,9 +108,22 @@ async function paymentFailed(c: Ctx): Promise<Words> {
   };
 }
 
+async function closing(c: Ctx): Promise<Words> {
+  const { closedAt } = c.m.data as { closedAt: string };
+  if (c.business.closedAt?.toISOString() !== closedAt) throw new Skip('The account is open again');
+  return {
+    head: `Your account for ${c.business.name} is closed`,
+    parts: [
+      { text: 'Your phone line has stopped, and your clients no longer get messages from us, including reminders.' },
+      { text: `You can download your clients, calendar, calls and recordings until ${lastDay(deletedOn(c.business.closedAt))}. After that they are deleted for good. We keep only our invoices to you, for tax.` },
+      link(c, 'Download your data'),
+    ],
+  };
+}
+
 const WRITERS: Partial<Record<BillingKind, (c: Ctx) => Promise<Words>>> = {
   'owner.payment-link': paymentLink, 'owner.price-change': priceChange, 'owner.minutes-80': minutes, 'owner.minutes-100': minutes,
-  'owner.payment-failed': paymentFailed, 'founder.payment-failed': paymentFailed,
+  'owner.closing': closing, 'owner.payment-failed': paymentFailed, 'founder.payment-failed': paymentFailed,
 };
 
 export const isBilling = (kind: string): boolean => kind in WRITERS;

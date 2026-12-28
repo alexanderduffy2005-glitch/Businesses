@@ -262,10 +262,14 @@ async function compose(c: Ctx): Promise<Content> {
   return { ...from, subject: clip(words.head, 200), ...emailBody(oneLine(words.head), words.parts) };
 }
 
+/** What is still sent once a business has closed: that it has, and that it still owes something. */
+const WHEN_CLOSED = ['owner.closing', 'owner.payment-failed', 'founder.payment-failed'];
+
 export async function render(db: Db, m: Message, now: Date, baseUrl: string): Promise<Rendered> {
   const [business] = await db.select().from(businesses).where(eq(businesses.id, m.businessId));
   try {
     if (!business) throw new Skip(GONE);
+    if (business.closedAt && !WHEN_CLOSED.includes(m.kind)) throw new Skip('The business has closed');
     return { send: await compose({ db, m, now, baseUrl: baseUrl.replace(/\/+$/, ''), business }) };
   } catch (e) {
     if (e instanceof Skip) return { skip: e.message };

@@ -9,6 +9,7 @@ import { DELETED } from '../clients';
 import { each } from '../run';
 import { addDays, localDate, localDateTime } from '../time';
 import { recordingKey, type RecordingStore } from '../voice/recordings';
+import { removeClosed } from './closing';
 import { eraseCalls } from './erase';
 
 const MESSAGE_DAYS = 90, CALLER_MONTHS = 12, LOG_MONTHS = 12;
@@ -67,6 +68,7 @@ export async function runCleanUp(db: Db, store: RecordingStore, now: Date): Prom
     { id: 'callers', run: () => oldCallers(db, store, now) },
     { id: 'messages', run: () => oldMessages(db, now) },
     { id: 'log', run: () => oldLog(db, now) },
+    { id: 'businesses', run: () => removeClosed(db, store, now) },
   ];
   await each('clean-up of', parts, async (p) => { done[p.id] = await p.run(); });
   return done;

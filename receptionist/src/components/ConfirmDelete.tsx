@@ -23,7 +23,7 @@ export function ConfirmDelete({ action, expected, label, button, children }: Pro
         <label htmlFor={id}>{label}</label>
         <input id={id} value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" />
         <div className="row">
-          <button type="submit" className="danger confirm" disabled={pending || !sameName(typed, expected)}>{pending ? 'Deleting…' : button}</button>
+          <button type="submit" className="danger confirm" disabled={pending || !sameName(typed, expected)}>{pending ? 'Please wait…' : button}</button>
           {state && !state.ok && <span role="status" className="error">{state.message}</span>}
         </div>
       </form>
