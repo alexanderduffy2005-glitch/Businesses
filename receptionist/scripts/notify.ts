@@ -7,7 +7,7 @@ import { getPayments } from '../src/core/billing/payments';
 import { getSenders } from '../src/core/notify/senders';
 import { runTick, type TickResult } from '../src/core/notify/tick';
 import { defaultWriter } from '../src/core/voice/job-sheet';
-import { LocalRecordingStore, recordingsDir } from '../src/core/voice/recordings';
+import { getStore } from '../src/core/stores';
 
 const url = process.argv.includes('--url') ? process.argv[process.argv.indexOf('--url') + 1]?.replace(/\/+$/, '') : undefined;
 const watch = process.argv.includes('--watch');
@@ -24,7 +24,7 @@ async function direct(): Promise<() => Promise<TickResult>> {
   if (process.env.DATABASE_URL?.startsWith('pglite:')) {
     console.log('Note: the built-in test database can only be open in one program. If the app is running, use --url http://localhost:3000 instead.');
   }
-  const db = await connect(), senders = getSenders(), writer = defaultWriter(), store = new LocalRecordingStore(recordingsDir());
+  const db = await connect(), senders = getSenders(), writer = defaultWriter(), store = getStore();
   return () => runTick({ db, now: () => new Date(), writer, store, fetchFn: fetch, senders, payments: getPayments });
 }
 

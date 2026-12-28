@@ -8,6 +8,7 @@ import type { RecordingStore } from '@/core/voice/recordings';
 import { handleVoice } from './vapi';
 import { playScenario, type Scenario } from './sim';
 import { scenarios } from './scenarios';
+import { fakeStore } from '@/test/store';
 
 const fail = vi.hoisted(() => ({ createBooking: false }));
 vi.mock('@/core/bookings', async (importOriginal) => {
@@ -35,7 +36,7 @@ async function play(name: string, prepare?: (x: Awaited<ReturnType<typeof world>
   const x = await world();
   await prepare?.(x);
   const deferred: Promise<void>[] = [];
-  const store: RecordingStore = { put: async () => {}, get: async () => null, delete: async () => {} };
+  const store: RecordingStore = fakeStore({ put: async () => {}, get: async () => null, delete: async () => {} });
   const deps = { db: x.db, now: () => NOW, writer: new BasicJobSheetWriter(), store,
     fetchFn: (async () => new Response(new Uint8Array([1]))) as typeof fetch, defer: (fn: () => Promise<void>) => { deferred.push(fn()); } };
   const send = (body: unknown, secret: string) => handleVoice(new Request('https://app.test/api/voice/vapi', {

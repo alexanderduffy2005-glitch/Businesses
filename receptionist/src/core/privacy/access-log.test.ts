@@ -9,10 +9,11 @@ import type { SessionUser } from '../access';
 import { ForbiddenError, NotFoundError } from '../errors';
 import { listAccess, logAccess } from './access-log';
 import { eraseCaller, eraseClient } from './erase';
+import { fakeStore } from '@/test/store';
 
 const NOW = new Date('2027-01-20T10:00:00Z');
 const later = (minutes: number) => new Date(NOW.getTime() + minutes * 60_000);
-const store = { put: async () => {}, get: async () => null, delete: async () => {} };
+const store = fakeStore({ put: async () => {}, get: async () => null, delete: async () => {} });
 
 let db: Db, s: Awaited<ReturnType<typeof seedSalon>>, owner: SessionUser, founder: SessionUser, staff: SessionUser;
 beforeEach(async () => {

@@ -8,6 +8,7 @@ import { addBooking, addCall, seedSalon } from '@/test/fixtures';
 import type { SessionUser } from '../access';
 import { ForbiddenError, NotFoundError } from '../errors';
 import { businessDownload, businessFiles, clientDownload, clientFiles, zipStream, type ExportFile } from './export';
+import { fakeStore } from '@/test/store';
 
 const EMMA = '+447700900123', FRIEND = '+447700900888';
 const NOW = new Date('2027-01-20T10:00:00Z');
@@ -16,7 +17,7 @@ const sheet: JobSheet = { headline: 'Shade lighter please', wants: 'A lighter co
 const said = (text: string) => ({ transcript: [{ speaker: 'caller' as const, text }], jobSheet: sheet, summary: sheet.headline });
 
 let db: Db, s: Awaited<ReturnType<typeof seedSalon>>, owner: SessionUser, files: Map<string, Uint8Array>;
-const store = { put: async (k: string, d: Uint8Array) => { files.set(k, d); }, get: async (k: string) => files.get(k) ?? null, delete: async () => {} };
+const store = fakeStore({ put: async (k: string, d: Uint8Array) => { files.set(k, d); }, get: async (k: string) => files.get(k) ?? null, delete: async () => {} });
 beforeEach(async () => {
   files = new Map();
   db = await createTestDb();

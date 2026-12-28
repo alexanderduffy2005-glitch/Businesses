@@ -8,6 +8,7 @@ import { addBooking, addCall, seedSalon } from '@/test/fixtures';
 import { usedSeconds } from '../billing/usage';
 import { addDays, localDateTime } from '../time';
 import { cleanUpIfDue, runCleanUp } from './retention';
+import { fakeStore } from '@/test/store';
 
 const TODAY = '2028-02-10', NOW = new Date(`${TODAY}T03:00:00Z`);
 const UNKNOWN = '+447700900777';
@@ -15,7 +16,7 @@ const UNKNOWN = '+447700900777';
 const daysAgo = (n: number) => localDateTime(addDays(TODAY, -n), 23 * 60 + 59);
 
 let db: Db, s: Awaited<ReturnType<typeof seedSalon>>, files: Set<string>;
-const store = { put: async (k: string) => { files.add(k); }, get: async () => null, delete: async (k: string) => { if (k === broken) throw new Error('disk'); files.delete(k); } };
+const store = fakeStore({ put: async (k: string) => { files.add(k); }, get: async () => null, delete: async (k: string) => { if (k === broken) throw new Error('disk'); files.delete(k); } });
 let broken: string | null;
 beforeEach(async () => {
   [files, broken] = [new Set(), null];

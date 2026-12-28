@@ -11,6 +11,7 @@ import { handleNotify, runTick, type TickDeps } from './tick';
 import { testSenders } from './senders';
 import { getPayments } from '../billing/payments';
 import { playPayment } from '../billing/test-payments';
+import { fakeStore } from '@/test/store';
 
 const fail = vi.hoisted(() => ({ events: false }));
 vi.mock('./queue', async (importOriginal) => {
@@ -36,7 +37,7 @@ beforeEach(async () => {
 afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); fail.events = false; });
 
 const deps = (over: Partial<TickDeps> = {}): TickDeps => ({
-  db, now, writer: new BasicJobSheetWriter(), store: { put: async () => {}, get: async () => null, delete: async () => {} },
+  db, now, writer: new BasicJobSheetWriter(), store: fakeStore({ put: async () => {}, get: async () => null, delete: async () => {} }),
   fetchFn: (async () => new Response(new Uint8Array([1]))) as typeof fetch, senders: testSenders(), payments: getPayments, ...over,
 });
 /** A call that booked Jane in, ended, with its job sheet still to write. */
@@ -68,7 +69,7 @@ describe('the minute-by-minute run', () => {
 
   it('clears out old recordings once a night', async () => {
     const deleted: string[] = [];
-    const store = { put: async () => {}, get: async () => null, delete: async (k: string) => { deleted.push(k); } };
+    const store = fakeStore({ put: async () => {}, get: async () => null, delete: async (k: string) => { deleted.push(k); } });
     const old = await addCall(db, s.biz.id, s.emma.id, { startedAt: new Date('2026-09-01T10:00:00Z'), recordingPath: 'x.mp3' });
     expect(await runTick(deps({ store }))).toMatchObject({ cleanedUp: 1, errors: [] });
     expect(await runTick(deps({ store }))).toMatchObject({ cleanedUp: 0 });
@@ -118,6 +119,9 @@ describe('the web address that runs it', () => {
     vi.stubEnv('NOTIFY_SECRET', '');
     expect((await post('Bearer let-me-in')).status).toBe(401);
     expect((await post('Bearer ')).status).toBe(401);
+    vi.stubEnv('CRON_SECRET', 'the-host');
+    expect((await post('Bearer the-host')).status).toBe(200);
+    expect((await post('Bearer let-me-in')).status).toBe(401);
   });
 
   it('reports a failure as a failure, so whatever runs it can raise the alarm', async () => {

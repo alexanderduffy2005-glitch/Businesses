@@ -17,6 +17,7 @@ import { phoneLineState } from '../voice/call-lifecycle';
 import { closeBusiness, deletedOn, reopenBusiness, upcomingBookings } from './closing';
 import { businessDownload } from './export';
 import { runCleanUp } from './retention';
+import { fakeStore } from '@/test/store';
 
 const LINE = '+441632960001';
 const founder: SessionUser = { id: 'f', role: 'founder', businessId: null };
@@ -24,7 +25,7 @@ const at = (t: string) => new Date(`${t}:00Z`);
 const NOW = at('2027-01-04T10:00');
 
 let db: Db, s: Awaited<ReturnType<typeof seedSalon>>, files: Map<string, Uint8Array>, broken: boolean, owner: SessionUser;
-const store = { put: async (k: string, d: Uint8Array) => { files.set(k, d); }, get: async (k: string) => files.get(k) ?? null, delete: async (k: string) => { if (broken) throw new Error('disk'); files.delete(k); } };
+const store = fakeStore({ put: async (k: string, d: Uint8Array) => { files.set(k, d); }, get: async (k: string) => files.get(k) ?? null, delete: async (k: string) => { if (broken) throw new Error('disk'); files.delete(k); } });
 beforeEach(async () => {
   [files, broken] = [new Map(), false];
   db = await createTestDb();

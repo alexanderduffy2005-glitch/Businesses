@@ -7,6 +7,7 @@ import { businesses, calls, inboxItems, invoices } from '@/db/schema';
 import { BasicJobSheetWriter } from '@/core/voice/job-sheet';
 import type { RecordingStore } from '@/core/voice/recordings';
 import { PAUSED_MESSAGE, parseVapi, checkSecret, handleVoice } from './vapi';
+import { fakeStore } from '@/test/store';
 
 const NUMBER = '+441632960001';
 const SECRET = 'test-secret';
@@ -54,7 +55,7 @@ describe('handleVoice', () => {
     const s = await seedSalon(db);
     await db.update(businesses).set({ phoneNumber: NUMBER }).where(eq(businesses.id, s.biz.id));
     const deferred: (() => Promise<void>)[] = [];
-    const store: RecordingStore = { put: async () => {}, get: async () => null, delete: async () => {} };
+    const store: RecordingStore = fakeStore({ put: async () => {}, get: async () => null, delete: async () => {} });
     const deps = { db, now: () => new Date('2027-01-04T08:00:00Z'), writer: new BasicJobSheetWriter(), store,
       fetchFn: (async () => new Response(new Uint8Array([1]))) as typeof fetch, defer: (fn: () => Promise<void>) => { deferred.push(fn); } };
     const post = (message: object, secret: string | null = SECRET) => handleVoice(new Request('https://app.test/api/voice/vapi', {

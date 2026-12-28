@@ -10,6 +10,7 @@ import { logAccess } from '@/core/privacy/access-log';
 import { formatDateTime } from '@/core/time';
 import { Transcript, duration, ukPhone } from '@/components/calls/CallDetail';
 import { JobSheet } from '@/components/calls/JobSheet';
+import { Recording } from '@/components/calls/Recording';
 
 export default async function CallPage({ params }: { params: Promise<{ businessSlug: string; callId: string }> }) {
   const { businessSlug, callId } = await params;
@@ -33,7 +34,7 @@ export default async function CallPage({ params }: { params: Promise<{ businessS
           ? <JobSheet sheet={c.jobSheet} status={c.summaryStatus} />
           : <p style={{ margin: 0 }}>{c.summary ?? 'No summary for this call.'}</p>}
         <Transcript lines={c.transcript} />
-        {c.recordingPath && <audio controls preload="none" src={`/api/recordings/${c.id}`} style={{ width: '100%' }} />}
+        {c.recordingPath && <Recording callId={c.id} />}
       </section>
       {can(user, 'managePersonalData') && !c.clientId && c.fromNumber !== DELETED && <section className="card stack">
         <h2>Their data</h2>

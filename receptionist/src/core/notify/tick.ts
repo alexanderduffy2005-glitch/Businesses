@@ -64,10 +64,11 @@ export async function runTick(d: TickDeps): Promise<TickResult> {
   return { stuckCalls, jobSheets, recordings, reminders, reports, ...messages, callBacks, billing, extras, cleanedUp, errors };
 }
 
-/** POST /api/notify with "Authorization: Bearer <NOTIFY_SECRET>": runs once, and answers 500 if any part failed. */
+/** POST /api/notify with "Authorization: Bearer <NOTIFY_SECRET or CRON_SECRET>": runs once, and answers 500 if any part failed. */
 export async function handleNotify(req: Request, deps: () => Promise<TickDeps>): Promise<Response> {
   const sent = /^Bearer (.+)$/.exec(req.headers.get('authorization') ?? '')?.[1] ?? null;
-  if (!checkSecret(sent, process.env.NOTIFY_SECRET)) return new Response('Unauthorized', { status: 401 });
+  // The host's own timer always sends CRON_SECRET.
+  if (![process.env.NOTIFY_SECRET, process.env.CRON_SECRET].some((s) => checkSecret(sent, s))) return new Response('Unauthorized', { status: 401 });
   try {
     const result = await runTick(await deps());
     return Response.json(result, { status: result.errors.length ? 500 : 200 });

@@ -7,6 +7,7 @@ import { JobSheet, Answers } from '@/components/calls/JobSheet';
 import type { MessageView } from '@/core/notify/view';
 import { Messages } from './Messages';
 import { formatDay, formatTime, formatDateTime, formatShortDate } from '@/core/time';
+import { Recording } from '@/components/calls/Recording';
 
 export type PanelBooking = {
   id: string; businessName: string; source: 'ai' | 'owner';
@@ -99,7 +100,7 @@ export function BookingPanel({ booking: b, cancel, saveNotes, closeHref, resched
               </div>
             </details>
           )}
-          {b.call.hasRecording && <audio controls preload="none" src={`/api/recordings/${b.call.id}`} style={{ width: '100%' }} />}
+          {b.call.hasRecording && <Recording callId={b.call.id} />}
         </section>
       ) : b.callHidden ? null : (
         <p className="note" style={{ margin: 0 }}>{b.source === 'owner' ? `Added by ${b.businessName} team` : 'No call recorded for this booking'}</p>

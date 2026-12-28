@@ -12,6 +12,7 @@ import type { Senders } from '@/core/notify/types';
 import { handleVoice } from './vapi';
 import { playScenario } from './sim';
 import { scenarios } from './scenarios';
+import { fakeStore } from '@/test/store';
 
 const fail = vi.hoisted(() => ({ createBooking: false }));
 vi.mock('@/core/bookings', async (importOriginal) => {
@@ -33,7 +34,7 @@ beforeEach(() => {
 });
 afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); fail.createBooking = false; });
 
-const store = { put: async () => {}, get: async () => null, delete: async () => {} };
+const store = fakeStore({ put: async () => {}, get: async () => null, delete: async () => {} });
 const fetchFn = (async () => new Response(new Uint8Array([1]))) as typeof fetch;
 
 async function world() {
