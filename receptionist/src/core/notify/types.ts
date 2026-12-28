@@ -1,8 +1,13 @@
 /** Provider-neutral types for texts, emails and outgoing calls. */
 import type { AssistantConfig } from '../voice/agent-config';
 
+/** Emails about the plan and payments. */
+export type BillingKind = 'owner.payment-link' | 'owner.price-change' | 'owner.minutes-80' | 'owner.minutes-100' | 'owner.payment-failed'
+  | 'founder.payment-failed' | 'owner.closing';
+
 export type MessageKind = 'client.booked' | 'client.moved' | 'client.cancelled' | 'client.reminder'
-  | 'owner.call' | 'owner.weekly' | 'staff.sheet' | 'staff.booked' | 'staff.moved' | 'staff.cancelled' | 'staff.gone';
+  | 'owner.call' | 'owner.weekly' | 'staff.sheet' | 'staff.booked' | 'staff.moved' | 'staff.cancelled' | 'staff.gone'
+  | BillingKind;
 
 export type Content = { to: string; fromName: string; replyTo: string | null; subject: string | null; text: string; html: string | null };
 export type Rendered = { send: Content } | { skip: string };

@@ -13,6 +13,8 @@ const KINDS: Record<MessageKind, string> = {
   'client.booked': 'Confirmation', 'client.moved': 'Change of time', 'client.cancelled': 'Cancellation', 'client.reminder': 'Reminder',
   'owner.call': 'Job sheet', 'owner.weekly': 'Weekly report',
   'staff.sheet': 'Job sheet', 'staff.booked': 'New booking', 'staff.moved': 'Change of time', 'staff.cancelled': 'Cancellation', 'staff.gone': 'No longer theirs',
+  'owner.payment-link': 'Payment link', 'owner.price-change': 'Price change', 'owner.minutes-80': '80% of minutes used', 'owner.minutes-100': 'All minutes used',
+  'owner.payment-failed': 'Payment failed', 'founder.payment-failed': 'Payment failed', 'owner.closing': 'Account closing',
 };
 export const STATUSES: Record<Message['status'], string> = {
   queued: 'Waiting', sending: 'Waiting', sent: 'Sent', failed: 'Not delivered', skipped: 'Not sent', unsure: 'May not have arrived',
@@ -21,7 +23,7 @@ export const STATUSES: Record<Message['status'], string> = {
 export const messageLabel = (m: Pick<Message, 'kind' | 'channel' | 'audience' | 'to'>, staffName?: string | null) => {
   const how = m.channel === 'sms' ? 'text' : 'email';
   // Owners' and staff members' own numbers are not for everyone who can open the booking.
-  const to = m.audience === 'owner' ? 'the owner' : m.audience === 'staff' ? staffName ?? 'a staff member' : m.to && displayPhone(m.to);
+  const to = m.audience === 'owner' ? 'the owner' : m.audience === 'founder' ? 'the founder' : m.audience === 'staff' ? staffName ?? 'a staff member' : m.to && displayPhone(m.to);
   return `${KINDS[m.kind as MessageKind] ?? m.kind} · ${how}${to ? ` to ${to}` : ''}`;
 };
 

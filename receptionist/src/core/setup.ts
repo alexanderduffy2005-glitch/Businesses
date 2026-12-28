@@ -33,19 +33,19 @@ const email = z.string().trim().toLowerCase().max(200).nullable().transform((v) 
 /** "2027-01-04"; blank means not done yet. */
 const day = z.string().trim().nullable().transform((v) => v || null).refine((v) => v === null || isRealDate(v), 'Enter a real date');
 
-function parse<T>(schema: z.ZodType<T>, value: unknown): T {
+export function parse<T>(schema: z.ZodType<T>, value: unknown): T {
   const r = schema.safeParse(value);
   if (!r.success) throw new ValidationError(r.error.issues[0]?.message ?? 'Invalid input');
   return r.data;
 }
 
 /** Checks the actor may change this business's settings. */
-function guard(actor: SessionUser, businessId: string) {
+export function guard(actor: SessionUser, businessId: string) {
   resolveBusinessId(actor, businessId);
   if (!can(actor, 'editSettings')) throw new ForbiddenError();
 }
 
-function founderOnly(actor: SessionUser) {
+export function founderOnly(actor: SessionUser) {
   if (!can(actor, 'manageBusinesses')) throw new ForbiddenError();
 }
 

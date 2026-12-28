@@ -1,11 +1,13 @@
 /** Our own record of each billing month: when it runs, at what price, and what it came to. */
-import { and, desc, eq, inArray, isNull, lte, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNotNull, isNull, lte, ne, sql } from 'drizzle-orm';
 import type { Db } from '@/db/client';
 import { billingPeriods, calls, subscriptions, type BillingPeriod, type Subscription } from '@/db/schema';
 import { each } from '../run';
 import { addDays, localDate } from '../time';
+import { getCompany } from './company';
 import { addMonths, dateRange } from './dates';
 import { perMinute } from './money';
+import type { Payments } from './payments';
 import { startedIn, toMinutes, usedSeconds } from './usage';
 
 const prices = (s: Subscription) => ({ monthlyPence: s.monthlyPence, includedMinutes: s.includedMinutes, extraPence: s.extraPence });
@@ -100,6 +102,23 @@ export async function closePeriods(db: Db, now: Date): Promise<number> {
     closed += done.length;
   });
   return closed;
+}
+
+/** Puts finished months' extra minutes on the bill, each under its own key so that trying again never adds them twice. */
+export async function sendExtras(db: Db, payments: Payments, now: Date): Promise<number> {
+  const rows = await db.select({ id: billingPeriods.id, p: billingPeriods, sub: subscriptions }).from(billingPeriods)
+    .innerJoin(subscriptions, eq(subscriptions.id, billingPeriods.subscriptionId))
+    .where(and(gt(billingPeriods.extrasPence, 0), isNull(billingPeriods.extrasSentAt), isNotNull(subscriptions.providerSubscriptionId)));
+  const { vatRegistered: vat } = await getCompany(db);
+  let sent = 0;
+  await each('extra minutes for billing month', rows, async ({ p, sub }) => {
+    await payments.addExtras({
+      providerSubscriptionId: sub.providerSubscriptionId!, key: extrasKey(p.id), description: extrasText(p), pence: p.extrasPence!, vat, final: sub.status === 'ended',
+    });
+    await db.update(billingPeriods).set({ extrasSentAt: now }).where(eq(billingPeriods.id, p.id));
+    sent++;
+  });
+  return sent;
 }
 
 /** The plan in use and the month it is in; null when there is none or it has not started. */
