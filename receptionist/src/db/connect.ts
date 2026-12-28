@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { scrubConsole } from '../core/log';
 import * as schema from './schema';
 import type { Db } from './client';
 
@@ -18,6 +19,7 @@ export async function connect(): Promise<Db> {
     await migrate(db, { migrationsFolder });
     return db as unknown as Db;
   }
+  scrubConsole(); // scripts, too: this may be real people's data
   const { Pool } = await import('pg');
   const { drizzle } = await import('drizzle-orm/node-postgres');
   return drizzle(new Pool({ connectionString: url }), { schema }) as unknown as Db;
