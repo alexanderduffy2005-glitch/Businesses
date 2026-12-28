@@ -2,9 +2,10 @@
 
 The web app behind the AI receptionist: a booking engine, an admin area for setting up each business, and an owner dashboard built around a calendar.
 
-This includes **plan 3**, texts, emails and call-backs (see `../docs/superpowers/`). Billing and going live come in later plans. Until then:
+This includes **plan 4**, billing and data protection (see `../docs/superpowers/`). Going live comes in a later plan. Until then:
 - calls are tested with simulated calls (below), not a real phone line;
-- texts, emails and call-backs go to the founder's **Test outbox**. Nothing is sent to a real person.
+- texts, emails and call-backs go to the founder's **Test outbox**. Nothing is sent to a real person;
+- payments are pretend. Nobody is charged.
 
 ## Run it on your computer
 
@@ -25,6 +26,8 @@ Edit `.env.local`:
 - `ANTHROPIC_API_KEY` (optional): writes a full job sheet after each call. Without it, a plain job sheet is built from what was booked or noted.
 - `NOTIFY_SECRET`: any long random string. Whatever runs `/api/notify` sends it with every request.
 - `MESSAGING_MODE`: `test`. It is the only mode that exists so far; anything else refuses to run.
+- `PAYMENTS_MODE`: `test`. The only mode that exists so far, with pretend payments.
+- `PAYMENTS_WEBHOOK_SECRET`: any long random string. News from the payments service is refused without it.
 - `VAPI_MODEL`, `RECORDINGS_DIR` (optional): see `.env.example`.
 
 Load the sample data, then start the app:
@@ -118,11 +121,48 @@ Add `--watch` to keep it running once a minute. Without `--url`, the command ope
 
 **Call-backs.** Someone who hangs up before getting help is rung back once: five minutes later if the business is open, otherwise when it next opens within two days. They aren't rung if they rang again and got help, if they have already been rung back in the last 24 hours, or if their number is withheld, foreign or costs extra to ring. If we can't ring them, the owner gets an inbox item.
 
+## Plans and billing
+
+Each business pays a monthly fee that includes some minutes, plus a price for each extra minute. You set all three on the business's page, under **Plan**, with an optional free trial.
+
+1. Fill in the prices and press **Save plan**, then **Send payment link**. The owner gets an email that opens their **Billing** page.
+2. The owner presses **Set up payment**. In test mode this opens a pretend payment page.
+3. **Businesses** shows each plan, the minutes used, and who has paid. Failed payments come first.
+
+To try a later bill, use **Pretend: the next bill is paid** or **fails** on the business's page.
+
+- Minutes are calls that were answered, in or out. They are added up in seconds and rounded up once a month. They aren't carried over. Calls during a free trial are free.
+- Extra minutes go on the next month's bill. A price change starts with the next billing month. A plan you end runs to the end of the month already paid for.
+- The owner is emailed at 80% and 100% of their minutes, and when a payment fails (then again after 7 and 14 days).
+- A failed payment never stops calls by itself. You can **Pause phone line** on the business's page.
+- Put your company name, and VAT number if you have one, in **Your company**.
+
+## Looking after people's data
+
+- **Download or delete one client:** on the client's page (owners and you). A client with a booking still to come has to have it cancelled first. Past bookings stay in the diary as "Deleted client". Callers who aren't clients are deleted from the call's page.
+- **Close a business:** at the bottom of its page. The line and all messages stop and the plan ends. Its data can be downloaded for 30 days and is then deleted, except invoices.
+- **Who has opened call details:** in Settings. It lists who opened calls and clients, played recordings, and downloaded or deleted data. Your own visits are listed too.
+- **Privacy page:** every business has a public one at `/privacy/<business>`, built from its settings, to link to from its website.
+- **Ready to go live:** a list at the top of each business's page of what is left to do. It reminds you; it doesn't stop you.
+
+The clean-up is part of the once-a-minute run. It works once a day, on the first run after 3am:
+
+| What | Deleted after |
+|---|---|
+| Recordings | 90 days, or what the business chose (30 to 365) |
+| Calls from people who never became clients | 12 months |
+| Wording of texts and emails | 90 days |
+| The record of who opened what | 12 months |
+| Everything for a closed business, except invoices | 30 days |
+
+Drafts of the paperwork are in `../docs/legal/`: an agreement for each business, a risk assessment for clinics, and a checklist for you. **Have a solicitor check them before you use them.**
+
 ## Going live (later plan)
 
 - Something must call `POST /api/notify` every minute with the header `Authorization: Bearer <NOTIFY_SECRET>`. It answers 500 if any part failed.
 - Real senders for texts, emails and calls have to be added; `MESSAGING_MODE` turns them on.
-
+- A real payments service has to be added; `PAYMENTS_MODE` turns it on. It sends its news to `/api/payments`.
+- The phone, text and email services keep their own copies. Deleting those has to be added.
 - Vapi must be able to reach `PUBLIC_BASE_URL` from the internet, at `/api/voice/vapi`.
 - On the phone number in Vapi, set the server URL to that address and add the header `x-vapi-secret` with the value of `VAPI_WEBHOOK_SECRET`. Requests without it are refused.
 - Set each business's phone number on its setup page (Phone card). Calls to a number no business uses are not answered.
@@ -131,11 +171,12 @@ Add `--watch` to keep it running once a minute. Without `--url`, the command ope
 
 | Folder | What's there |
 |---|---|
-| `src/core/` | Business logic with no web code: availability (`availability.ts`), bookings, clients, settings, calls, inbox. `src/core/voice/` holds the phone agent: its prompt and tools, call start and end, job sheets and recordings. `src/core/notify/` decides who is told what, when, and sends it. |
+| `src/core/` | Business logic with no web code: availability (`availability.ts`), bookings, clients, settings, calls, inbox. `src/core/voice/` holds the phone agent: its prompt and tools, call start and end, job sheets and recordings. `src/core/notify/` decides who is told what, when, and sends it. `src/core/billing/` holds plans, minutes and payments. `src/core/privacy/` holds downloads, deletion, the clean-up and the privacy page. |
 | `src/voice/` | The Vapi webhook, simulated calls and their scenarios. |
 | `src/db/` | Database schema (`schema.ts`) and connection. Migrations are in `drizzle/`. |
-| `src/app/admin/` | Founder area: list of businesses, the setup page for each, and the Test outbox. |
-| `src/app/b/[businessSlug]/` | Owner dashboard: Calendar, Calls, Inbox, Clients, Settings. |
+| `src/app/admin/` | Founder area: list of businesses, the setup page for each, the Test outbox, and your company details. |
+| `src/app/b/[businessSlug]/` | Owner dashboard: Calendar, Calls, Inbox, Clients, Billing, Settings. |
+| `src/app/privacy/` | The public privacy pages. |
 | `src/components/` | Calendar views, booking panel, booking forms, settings forms, job sheet. |
 | `e2e/` | Browser tests. |
 
@@ -145,5 +186,5 @@ Add `--watch` to keep it running once a minute. Without `--url`, the command ope
 - Bookings start on a 15-minute grid. A service's "gap after" must also fit before closing time.
 - The AI follows minimum notice, cancellation notice and how far ahead people can book. Owners can override notice rules, but can't double-book or book outside a staff member's hours.
 - Every query is limited to one business. Opening another business's page gives "not found".
-- Staff logins see the calendar, inbox and clients, but not calls, transcripts or settings, because calls can include health details.
+- Staff logins see the calendar, inbox and clients, but not calls, transcripts, billing or settings, because calls can include health details.
 - Sign-in locks for 15 minutes after 5 wrong passwords for an email, or 30 from one network address. The count is kept in the server's memory.

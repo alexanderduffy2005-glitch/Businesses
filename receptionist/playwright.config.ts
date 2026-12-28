@@ -18,6 +18,6 @@ export default defineConfig({
     timeout: 180_000,
     reuseExistingServer: false,
     env: { DATABASE_URL: 'pglite:.data/e2e', AUTH_SECRET: 'e2e-secret-not-for-production', SEED_OUT: 'e2e/.seed.json',
-      VAPI_WEBHOOK_SECRET: 'test-secret', NOTIFY_SECRET: 'test-notify', MESSAGING_MODE: 'test', PUBLIC_BASE_URL: `http://localhost:${PORT}`, ANTHROPIC_API_KEY: '' },
+      VAPI_WEBHOOK_SECRET: 'test-secret', NOTIFY_SECRET: 'test-notify', MESSAGING_MODE: 'test', PAYMENTS_MODE: 'test', PAYMENTS_WEBHOOK_SECRET: 'test-payments', RECORDINGS_DIR: '.data/e2e-recordings', PUBLIC_BASE_URL: `http://localhost:${PORT}`, ANTHROPIC_API_KEY: '' },
   },
 });

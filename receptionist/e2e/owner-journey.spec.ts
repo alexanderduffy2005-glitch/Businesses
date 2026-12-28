@@ -155,3 +155,96 @@ test("the owner's job sheet email appears in the test outbox", async ({ page, ba
   await login(page, 'staff@example.com', 'staff-pass');
   expect((await page.goto('/admin/outbox'))?.status()).toBe(404);
 });
+
+test('the founder sets a plan, the owner pays, and both see it', async ({ page }) => {
+  const s = seed();
+  const row = page.getByRole('row').filter({ has: page.getByRole('link', { name: 'Demo Salon' }) });
+  const plan = page.locator('#plan');
+  await login(page, 'founder@example.com', 'founder-pass');
+  await page.getByRole('link', { name: 'Demo Salon' }).click();
+  await plan.getByLabel('Monthly fee (£)').fill('99');
+  await plan.getByLabel('Minutes included').fill('300');
+  await plan.getByLabel('Extra minute (pence)').fill('25');
+  await plan.getByRole('button', { name: 'Save plan' }).click();
+  await plan.getByRole('button', { name: 'Send payment link' }).click();
+  await expect(plan.getByText('Payment link on its way to the owner')).toBeVisible();
+  await page.goto('/admin');
+  await expect(row).toContainText('Waiting for card');
+
+  await page.context().clearCookies();
+  await page.goto(`/b/${s.slug}/billing`);
+  await expect(page).toHaveURL(/\/login/);
+  await page.getByLabel('Email').fill('owner@example.com');
+  await page.getByLabel('Password').fill('owner-pass');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('heading', { name: 'Billing' })).toBeVisible();
+  await page.getByRole('button', { name: 'Set up payment' }).click();
+  await expect(page.getByText('Nobody is charged', { exact: false })).toBeVisible();
+  await page.getByRole('button', { name: 'Pay', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Your plan' })).toContainText('£99 a month');
+  await expect(page.getByRole('region', { name: 'Invoices' }).getByRole('row').nth(1)).toContainText(/£99.*Paid/);
+
+  await page.context().clearCookies();
+  await login(page, 'founder@example.com', 'founder-pass');
+  await expect(row).toContainText('Paid');
+  await page.getByRole('link', { name: 'Demo Salon' }).click();
+  await plan.getByRole('button', { name: 'Pretend: the next bill fails' }).click();
+  await expect(plan.getByRole('status')).toBeVisible();
+  await page.goto('/admin');
+  await expect(page.getByRole('row').nth(1)).toContainText(/Demo Salon.*Payment failed/);
+
+  await page.context().clearCookies();
+  await login(page, 'staff@example.com', 'staff-pass');
+  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Billing' })).toHaveCount(0);
+  expect((await page.goto(`/b/${s.slug}/billing`))?.status()).toBe(404);
+});
+
+test('an owner downloads and then deletes a client', async ({ page }) => {
+  const s = seed();
+  await login(page, 'owner@example.com', 'owner-pass');
+  const open = async () => {
+    await page.goto(`/b/${s.slug}/clients`);
+    await page.getByRole('link', { name: 'Sofia Rossi' }).click();
+    await expect(page.getByRole('heading', { name: 'Sofia Rossi' })).toBeVisible();
+  };
+  const remove = async () => {
+    await page.getByText('Delete this client').first().click();
+    await expect(page.getByRole('button', { name: 'Delete this client' })).toBeDisabled();
+    await page.getByLabel('Type Sofia Rossi to confirm').fill('sofia rossi');
+    await page.getByRole('button', { name: 'Delete this client' }).click();
+  };
+  await open();
+  await remove();
+  await expect(page.getByText(/Cancel their booking on .* first/)).toBeVisible();
+
+  for (let left = 2; left > 0; left--) {
+    await open();
+    const upcoming = page.getByRole('row').filter({ hasText: 'Upcoming' });
+    await expect(upcoming).toHaveCount(left);
+    await upcoming.first().getByRole('link').click();
+    await page.getByRole('button', { name: 'Cancel booking' }).click();
+    await page.getByRole('button', { name: 'Yes, cancel it' }).click();
+    await expect(page).toHaveURL(/calendar\?/);
+  }
+
+  await open();
+  const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: 'Download their data' }).click()]);
+  expect(file.suggestedFilename()).toMatch(/^client-data-\d{4}-\d{2}-\d{2}\.zip$/);
+  expect(fs.readFileSync(await file.path()).subarray(0, 2).toString()).toBe('PK');
+
+  await remove();
+  await expect(page).toHaveURL(new RegExp(`/b/${s.slug}/clients$`));
+  await expect(page.getByRole('link', { name: 'Emma Clarke' })).toBeVisible();
+  await expect(page.getByText('Sofia Rossi')).toHaveCount(0);
+
+  await page.goto(`/b/${s.slug}/settings/access`);
+  await expect(page.getByRole('row').filter({ hasText: 'Deleted a client' })).toContainText('Olivia (owner)');
+});
+
+test('anyone can read the privacy page', async ({ page }) => {
+  await page.goto('/privacy/demo-salon');
+  await expect(page.getByRole('heading', { name: 'How Demo Salon looks after your information' })).toBeVisible();
+  await expect(page.getByText('answered by an AI assistant', { exact: false })).toBeVisible();
+  await expect(page.getByText('Recordings are deleted after 90 days.')).toBeVisible();
+  expect((await page.goto('/privacy/no-such-business'))?.status()).toBe(404);
+});
