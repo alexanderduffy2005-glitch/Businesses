@@ -86,6 +86,9 @@ describe('setup', () => {
       const s = await seedSalon(db);
       const b = await updateBusiness(db, founder, s.biz.id, { phoneNumber: '01632 960001' });
       expect(b.phoneNumber).toBe('+441632960001');
+      expect((await updateBusiness(db, founder, s.biz.id, { usualNumber: '020 7946 0000' })).usualNumber).toBe('+442079460000');
+      expect((await updateBusiness(db, founder, s.biz.id, { usualNumber: null })).usualNumber).toBeNull();
+      await expect(updateBusiness(db, founder, s.biz.id, { usualNumber: '12' })).rejects.toThrow('Their usual number is not a valid UK number');
     });
 
     it('refuses a number another business already uses', async () => {

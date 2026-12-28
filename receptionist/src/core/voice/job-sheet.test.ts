@@ -29,7 +29,7 @@ async function endedCall(toolFor?: (s: Seeded) => { name: string; args: Record<s
   const active = (await startCall(db, e))!;
   const tool = toolFor?.(s);
   if (tool) await runAction({ db, active, callerNumber: e.fromNumber, now }, tool.name, tool.args);
-  await endCall(db, { ...e, endedAt: new Date(now.getTime() + 60_000), endedReason: 'assistant-ended-call', recordingUrl: null,
+  await endCall(db, { ...e, endedAt: new Date(now.getTime() + 60_000), endedReason: 'assistant-ended-call', recordingUrl: null, phoneCompanyCallId: null, costMicros: null,
     transcript: [{ speaker: 'caller', text: 'Can I book a cut and colour?' }] });
   return { db, s, callId: active.call.id };
 }
@@ -198,8 +198,9 @@ describe('awkward calls', () => {
   it('stops starting new job sheets once its time is up', async () => {
     const { db, s } = await endedCall();
     for (let i = 0; i < 2; i++) await addCall(db, s.biz.id, null, { summaryStatus: 'pending' });
-    const slow: JobSheetWriter = { write: async () => { await new Promise((r) => setTimeout(r, 20)); return sheet; } };
-    expect(await retryPendingSummaries(db, slow, { budgetMs: 10 })).toBe(1);
+    vi.useFakeTimers({ toFake: ['Date'] }); // so a busy computer cannot change the answer
+    const slow: JobSheetWriter = { write: async () => { vi.setSystemTime(Date.now() + 20); return sheet; } };
+    try { expect(await retryPendingSummaries(db, slow, { budgetMs: 10 })).toBe(1); } finally { vi.useRealTimers(); }
   });
 
   it('the AI gets a minute, not ten', () => {

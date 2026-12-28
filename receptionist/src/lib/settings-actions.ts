@@ -62,6 +62,7 @@ export async function savePhoneAction(businessId: string, _: FormState, f: FormD
   const user = await getSessionUser();
   return run(async () => updateBusiness(await getDb(), user, businessId, {
     phoneNumber: str(f, 'phoneNumber') || null,
+    usualNumber: str(f, 'usualNumber') || null,
     voiceId: str(f, 'voiceId') || null,
     callerQuestions: parseCallerQuestions(f),
   }));

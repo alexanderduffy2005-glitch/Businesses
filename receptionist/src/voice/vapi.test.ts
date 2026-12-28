@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { createTestDb } from '@/test/db';
 import { findText } from '@/test/find-text';
 import { seedSalon } from '@/test/fixtures';
-import { businesses, calls, inboxItems, invoices } from '@/db/schema';
+import { bookings, businesses, calls, clients, inboxItems, invoices } from '@/db/schema';
 import { BasicJobSheetWriter } from '@/core/voice/job-sheet';
 import type { RecordingStore } from '@/core/voice/recordings';
 import { PAUSED_MESSAGE, parseVapi, checkSecret, handleVoice } from './vapi';
@@ -47,22 +47,25 @@ describe('parseVapi', () => {
   });
 });
 
+async function handleSetup() {
+  vi.stubEnv('VAPI_WEBHOOK_SECRET', SECRET);
+  vi.stubEnv('PUBLIC_BASE_URL', 'https://app.test');
+  const db = await createTestDb();
+  const s = await seedSalon(db);
+  await db.update(businesses).set({ phoneNumber: NUMBER }).where(eq(businesses.id, s.biz.id));
+  const at = { now: new Date('2027-01-04T08:00:00Z') };
+  const deferred: (() => Promise<void>)[] = [];
+  const store: RecordingStore = fakeStore({ put: async () => {}, get: async () => null, delete: async () => {} });
+  const deps = { db, now: () => at.now, writer: new BasicJobSheetWriter(), store,
+    fetchFn: (async () => new Response(new Uint8Array([1]))) as typeof fetch, defer: (fn: () => Promise<void>) => { deferred.push(fn); } };
+  const post = (message: object, secret: string | null = SECRET) => handleVoice(new Request('https://app.test/api/voice/vapi', {
+    method: 'POST', headers: { 'content-type': 'application/json', ...(secret ? { 'x-vapi-secret': secret } : {}) }, body: JSON.stringify({ message }),
+  }), deps);
+  return { db, s, post, deferred, at };
+}
+
 describe('handleVoice', () => {
-  async function setup() {
-    vi.stubEnv('VAPI_WEBHOOK_SECRET', SECRET);
-    vi.stubEnv('PUBLIC_BASE_URL', 'https://app.test');
-    const db = await createTestDb();
-    const s = await seedSalon(db);
-    await db.update(businesses).set({ phoneNumber: NUMBER }).where(eq(businesses.id, s.biz.id));
-    const deferred: (() => Promise<void>)[] = [];
-    const store: RecordingStore = fakeStore({ put: async () => {}, get: async () => null, delete: async () => {} });
-    const deps = { db, now: () => new Date('2027-01-04T08:00:00Z'), writer: new BasicJobSheetWriter(), store,
-      fetchFn: (async () => new Response(new Uint8Array([1]))) as typeof fetch, defer: (fn: () => Promise<void>) => { deferred.push(fn); } };
-    const post = (message: object, secret: string | null = SECRET) => handleVoice(new Request('https://app.test/api/voice/vapi', {
-      method: 'POST', headers: { 'content-type': 'application/json', ...(secret ? { 'x-vapi-secret': secret } : {}) }, body: JSON.stringify({ message }),
-    }), deps);
-    return { db, s, post, deferred };
-  }
+  const setup = handleSetup;
 
   it('refuses a request without the right secret and touches nothing', async () => {
     const { db, post } = await setup();
@@ -163,5 +166,37 @@ describe('handleVoice', () => {
     expect(await findText(db, 'Jane')).toEqual([]);
     expect(await db.select().from(calls)).toMatchObject([{ toolResults: {}, transcript: null, fromNumber: 'deleted' }]);
     expect(await db.select().from(inboxItems)).toHaveLength(0);
+  });
+});
+
+describe('real phone calls', () => {
+  it('reads the cost and the phone company’s reference', () => {
+    const m = { type: 'end-of-call-report', ...base, call: { ...call, phoneCallProviderId: 'CA1' }, cost: 0.48 };
+    expect(parseVapi({ message: m })).toMatchObject({ end: { costMicros: 480_000, phoneCompanyCallId: 'CA1' } });
+    for (const cost of [undefined, 'free', -1, Infinity]) expect(parseVapi({ message: { ...m, call, cost } })).toMatchObject({ end: { costMicros: null, phoneCompanyCallId: null } });
+  });
+
+  it('books under the number the caller gives, not the forwarded one', async () => {
+    const { db, s, post } = await handleSetup();
+    await db.update(businesses).set({ usualNumber: '+442079460000' });
+    const forwarded = { ...base, customer: { number: '+442079460000' } };
+    const ask = async (args: object) => (await (await post({ type: 'tool-calls', ...forwarded, toolCallList: [{ id: `t${JSON.stringify(args).length}`, function: { name: 'book', arguments: JSON.stringify(args) } }] })).json()).results[0];
+    const slot = { serviceId: s.cut.id, staffId: s.sarah.id, startsAt: '2027-01-05T10:00:00.000Z', name: 'Priya Shah' };
+    expect((await ask(slot)).error).toMatch(/number/i);
+    expect((await ask({ ...slot, phone: '07700 900777' })).result).toMatch(/booked/i);
+    expect(await db.select().from(bookings)).toHaveLength(1);
+    expect((await db.select().from(clients)).map((c) => c.phone)).toContain('+447700900777');
+    expect((await db.select().from(clients)).map((c) => c.phone)).not.toContain('+442079460000');
+  });
+
+  it('after 12 minutes every answer to the agent says to finish', async () => {
+    const { post, at } = await handleSetup();
+    const ask = async (id: string, name = 'list_services') => (await (await post({ type: 'tool-calls', ...base, toolCallList: [{ id, function: { name, arguments: '{}' } }] })).json()).results[0];
+    const END = 'This call must end soon. Finish up and say goodbye.';
+    at.now = new Date('2027-01-04T08:11:59Z');
+    expect((await ask('a')).result).not.toContain(END);
+    at.now = new Date('2027-01-04T08:12:00Z');
+    expect((await ask('b')).result).toContain(END);
+    expect((await ask('c', 'book')).error).toContain(END);
   });
 });

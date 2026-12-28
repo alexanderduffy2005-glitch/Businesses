@@ -61,9 +61,9 @@ export function parsePrivacyForm(f: FormData): Pick<BusinessPatch, 'recordingDay
   return { recordingDays: /^\d+$/.test(days) ? Number(days) : 0, privacyContact: str(f, 'privacyContact') || null };
 }
 
-export function parseGoLiveForm(f: FormData): Pick<BusinessPatch, 'handlesHealth' | 'agreementSignedOn' | 'privacyLinkedOn' | 'dpiaDoneOn'> {
+export function parseGoLiveForm(f: FormData): Pick<BusinessPatch, 'handlesHealth' | 'agreementSignedOn' | 'privacyLinkedOn' | 'dpiaDoneOn' | 'callerIdCheckedOn'> {
   const day = (k: string) => str(f, k) || null;
-  return { handlesHealth: f.get('handlesHealth') === 'on', agreementSignedOn: day('agreementSignedOn'), privacyLinkedOn: day('privacyLinkedOn'), dpiaDoneOn: day('dpiaDoneOn') };
+  return { handlesHealth: f.get('handlesHealth') === 'on', agreementSignedOn: day('agreementSignedOn'), privacyLinkedOn: day('privacyLinkedOn'), dpiaDoneOn: day('dpiaDoneOn'), callerIdCheckedOn: day('callerIdCheckedOn') };
 }
 
 /** Rows are posted as cq_<field>_<index>; a row with no label and no wording is dropped. */

@@ -1,17 +1,17 @@
 /** What the billing screens show. */
-import { and, asc, desc, eq, gt, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, isNotNull, isNull, lt, sql } from 'drizzle-orm';
 import type { Db } from '@/db/client';
-import { billingPeriods, businesses, invoices, type BillingPeriod, type Invoice, type Subscription } from '@/db/schema';
+import { billingPeriods, businesses, calls, invoices, type BillingPeriod, type Invoice, type Subscription } from '@/db/schema';
 import { can, resolveBusinessId, type SessionUser } from '../access';
 import { ForbiddenError } from '../errors';
 import { TIMEZONE } from '../availability';
-import { localDate } from '../time';
+import { localDate, localDateTime } from '../time';
 import { getCompany } from './company';
 import { addMonths, dateRange, formatDate, lastDay } from './dates';
 import { formatPence, planLine } from './money';
 import { currentPeriod, latestSubscription } from './periods';
 import { nextPrices } from './plans';
-import { toMinutes, usedSeconds } from './usage';
+import { toMinutes, usedSeconds, type Span } from './usage';
 
 /** In the order the founder sees them: what needs doing first. */
 const ORDER = ['Payment failed', 'Waiting for card', 'Trial', 'Paid', 'No plan', 'Ended'] as const;
@@ -35,13 +35,17 @@ const SUB_STATUS: Record<Subscription['status'], PayStatus> = { awaiting: 'Waiti
 
 type State = { sub: Subscription | undefined; period: BillingPeriod | null; status: PayStatus; span: { startsOn: string; endsOn: string }; used: number };
 
+function calendarMonth(now: Date): Span {
+  const first = `${localDate(now).slice(0, 7)}-01`;
+  return { startsOn: first, endsOn: addMonths(first, 1) };
+}
+
 /** Where a business stands. With no billing month under way, minutes are counted over the calendar month. */
 async function stateOf(db: Db, businessId: string, now: Date): Promise<State> {
   const sub = await latestSubscription(db, businessId);
   const period = (await currentPeriod(db, businessId, now))?.period ?? null;
   const [failed] = await db.select({ id: invoices.id }).from(invoices).where(sql`${invoices.businessId} = ${businessId} and ${invoices.status} = 'failed'`).limit(1);
-  const first = `${localDate(now).slice(0, 7)}-01`;
-  const span = period ?? { startsOn: first, endsOn: addMonths(first, 1) };
+  const span = period ?? calendarMonth(now);
   return { sub, period, status: failed ? 'Payment failed' : sub ? SUB_STATUS[sub.status] : 'No plan', span, used: toMinutes(await usedSeconds(db, businessId, span)) };
 }
 
@@ -76,19 +80,36 @@ export async function hasUnpaid(db: Db, businessId: string): Promise<boolean> {
   return !!failed || !!extras;
 }
 
+export type CallCost = { cents: number; perMinuteCents: number | null };
+
+/** What each business's calls cost us, in US cents. For the founder only. */
+export async function callCosts(db: Db, month: Span): Promise<Map<string, CallCost>> {
+  const rows = await db.select({
+    id: calls.businessId, micros: sql<string>`sum(${calls.costMicros})`, seconds: sql<string>`sum(${calls.durationSeconds})`,
+  }).from(calls).where(and(isNotNull(calls.costMicros), gte(calls.startedAt, localDateTime(month.startsOn)), lt(calls.startedAt, localDateTime(month.endsOn))))
+    .groupBy(calls.businessId);
+  return new Map(rows.map((r) => {
+    const cents = Number(r.micros) / 10_000, minutes = Number(r.seconds) / 60;
+    return [r.id, { cents: Math.round(cents), perMinuteCents: minutes ? Math.round(cents / minutes) : null }];
+  }));
+}
+
 export type BillingRow = {
   id: string; name: string; slug: string; phoneNumber: string | null; plan: string | null; used: number; included: number | null; status: PayStatus; paused: boolean; closed: boolean;
+  /** This calendar month. Null when no call has cost anything. */
+  cost: CallCost | null;
 };
 
 /** Every business, those needing attention first. */
 export async function billingOverview(db: Db, now: Date): Promise<BillingRow[]> {
   const { vatRegistered: vat } = await getCompany(db);
   const rows: BillingRow[] = [];
+  const costs = await callCosts(db, calendarMonth(now));
   for (const b of await db.select().from(businesses).orderBy(asc(businesses.name))) {
     const { sub, period, status, used } = await stateOf(db, b.id, now);
     rows.push({
       id: b.id, name: b.name, slug: b.slug, phoneNumber: b.phoneNumber, plan: running(sub) ? planLine(sub, vat) : null,
-      used, included: period?.includedMinutes ?? null, status, paused: !!b.phonePausedAt, closed: !!b.closedAt,
+      used, included: period?.includedMinutes ?? null, status, paused: !!b.phonePausedAt, closed: !!b.closedAt, cost: costs.get(b.id) ?? null,
     });
   }
   return rows.sort((a, b) => ORDER.indexOf(a.status) - ORDER.indexOf(b.status)); // sort keeps the names in order

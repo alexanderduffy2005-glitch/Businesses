@@ -45,7 +45,7 @@ async function bookedCall() {
   const e = { providerCallId: 'v1', toNumber: LINE, fromNumber: '+447700900999', startedAt: new Date('2027-01-04T09:55:00Z') };
   const active = (await startCall(db, e))!;
   await runAction({ db, active, callerNumber: e.fromNumber, now }, 'book', { serviceId: s.cut.id, staffId: s.sarah.id, startsAt: '2027-01-06T10:00:00.000Z', name: 'Jane Doe' });
-  await endCall(db, { ...e, endedAt: now, endedReason: 'assistant-ended-call', transcript: [{ speaker: 'caller', text: 'Hi' }], recordingUrl: 'https://rec.test/1' });
+  await endCall(db, { ...e, endedAt: now, endedReason: 'assistant-ended-call', transcript: [{ speaker: 'caller', text: 'Hi' }], recordingUrl: 'https://rec.test/1', phoneCompanyCallId: null, costMicros: null });
 }
 
 describe('the minute-by-minute run', () => {

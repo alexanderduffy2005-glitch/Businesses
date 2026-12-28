@@ -7,8 +7,10 @@ export const TOOL_NAMES = [
 ] as const;
 export type ToolName = typeof TOOL_NAMES[number];
 
-/** The voice used when a business has none set. Confirmed at go-live from the provider's British voices. */
-export const DEFAULT_VOICE_ID = 'british-female-warm';
-
 export type CallStart = { providerCallId: string; toNumber: string; fromNumber: string | null; startedAt: Date };
-export type CallEnd = CallStart & { endedAt: Date; endedReason: string; transcript: TranscriptLine[]; recordingUrl: string | null };
+export type CallEnd = CallStart & { endedAt: Date; endedReason: string; transcript: TranscriptLine[]; recordingUrl: string | null;
+  /** The phone company's own reference, so its record can be deleted. */
+  phoneCompanyCallId: string | null;
+  /** What the call cost us, in millionths of a dollar. */
+  costMicros: number | null;
+};

@@ -46,6 +46,7 @@ export default async function AdminBusiness({ params }: { params: Promise<{ busi
             <label>Agreement signed on<input id="live-agreement" name="agreementSignedOn" type="date" defaultValue={s.business.agreementSignedOn ?? ''} /></label>
             <label>Privacy page linked on<input id="live-linked" name="privacyLinkedOn" type="date" defaultValue={s.business.privacyLinkedOn ?? ''} /></label>
             <label>Risk assessment done on<input id="live-dpia" name="dpiaDoneOn" type="date" defaultValue={s.business.dpiaDoneOn ?? ''} /></label>
+            <label>Caller&apos;s number checked on<input id="live-caller-id" name="callerIdCheckedOn" type="date" defaultValue={s.business.callerIdCheckedOn ?? ''} /></label>
           </div>
         </ActionForm>
       </section>

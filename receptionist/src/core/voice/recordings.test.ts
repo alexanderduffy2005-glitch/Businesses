@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, onTestFinished, vi } from 'vitest';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -92,7 +92,9 @@ describe('recordings that will not download', () => {
     const good = await addCall(db, s.biz.id, null, { recordingUrl: 'https://r.test/good.mp3', startedAt: new Date('2027-01-04T09:00:00Z') });
     const st = fakeStore({ put: async () => {}, get: async () => null, delete: async () => {} });
     const tried: string[] = [];
-    const fetchFn = ((u: string, init?: RequestInit) => { tried.push(u); return u.includes('dead') ? hangs(u, init) : Promise.resolve(new Response(new Uint8Array([1]))); }) as typeof fetch;
+    const fetchFn = ((u: string, init?: RequestInit) => { tried.push(u); if (u.includes('dead')) vi.setSystemTime(Date.now() + 20); return u.includes('dead') ? hangs(u, init) : Promise.resolve(new Response(new Uint8Array([1]))); }) as typeof fetch;
+    vi.useFakeTimers({ toFake: ['Date'] }); // so a busy computer cannot change the answer
+    onTestFinished(() => { vi.useRealTimers(); });
     const opts = { now, timeoutMs: 20, budgetMs: 10 };
     expect(await retryMissingRecordings(db, st, fetchFn, opts)).toBe(0); // the dead one used up the time
     expect(await retryMissingRecordings(db, st, fetchFn, opts)).toBe(1);

@@ -23,6 +23,8 @@ type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
 const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v : null);
 const date = (v: unknown) => { const d = typeof v === 'string' ? new Date(v) : null; return d && !Number.isNaN(d.getTime()) ? d : null; };
+/** Dollars, as millionths. */
+const micros = (v: unknown) => (typeof v === 'number' && v >= 0 && v < 1000 ? Math.round(v * 1e6) : null);
 const at = (o: unknown, ...keys: string[]): unknown => keys.reduce<unknown>((v, k) => (isObj(v) ? v[k] : undefined), o);
 
 function readStart(m: Obj): CallStart | null {
@@ -76,6 +78,8 @@ export function parseVapi(body: unknown): VoiceEvent | null {
       endedReason: str(m.endedReason) ?? 'unknown',
       transcript: readTranscript(at(m, 'artifact', 'messages')),
       recordingUrl: str(at(m, 'artifact', 'recordingUrl')),
+      phoneCompanyCallId: str(at(m, 'call', 'phoneCallProviderId')),
+      costMicros: micros(m.cost),
     },
   };
 }
@@ -97,6 +101,10 @@ export type VoiceDeps = {
 /** Read out to callers while the line is stopped. */
 export const PAUSED_MESSAGE = "Sorry, we can't take your call right now. Please try again later.";
 const NOT_SET_UP = 'This number is not set up.';
+/** Calls are cut off after 15 minutes, so from here the agent is told to finish. */
+const WIND_UP_MS = 12 * 60_000;
+const WIND_UP = 'This call must end soon. Finish up and say goodbye.';
+const windUp = (r: ActionResult): ActionResult => (r.ok ? { ...r, say: `${r.say} ${WIND_UP}` } : { ...r, error: `${r.error} ${WIND_UP}` });
 const json = (body: unknown, status = 200) => Response.json(body, { status });
 
 async function previousResult(db: Db, callId: string, toolCallId: string): Promise<ActionResult | null> {
@@ -127,17 +135,18 @@ export async function handleVoice(req: Request, deps: VoiceDeps): Promise<Respon
     let active = null;
     try { active = await getActiveCall(db, e.start); } catch (err) { console.error('voice: could not open call', err); }
     const results = [];
+    const late = !!active && deps.now().getTime() - active.call.startedAt.getTime() >= WIND_UP_MS;
     for (const c of e.calls) {
       let r: ActionResult;
       if (!active || active.call.erasedAt) r = { ok: false, error: NOT_SET_UP };
       else {
         // Vapi resends a request it thinks failed; answer a tool call it already made without running it again.
         const before = await previousResult(db, active.call.id, c.id);
-        r = before ?? await runAction({ db, active, callerNumber: e.start.fromNumber, now: deps.now() }, c.name, c.args);
+        r = before ?? await runAction({ db, active, callerNumber: active.callerNumber, now: deps.now() }, c.name, c.args);
         if (!before) await db.update(calls).set({ toolResults: sql`${calls.toolResults} || ${JSON.stringify({ [c.id]: r })}::jsonb` })
           .where(eq(calls.id, active.call.id));
       }
-      results.push({ id: c.id, name: c.name, r });
+      results.push({ id: c.id, name: c.name, r: late ? windUp(r) : r });
     }
     return json(toolResultsResponse(results));
   }

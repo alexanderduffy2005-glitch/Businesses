@@ -7,7 +7,8 @@ import { normaliseUkPhone } from '../phone';
 import { each } from '../run';
 import type { CallEnd, CallStart } from './types';
 
-export type ActiveCall = { call: CallRow; businessId: string };
+/** callerNumber is null when it is hidden, or is the business's own because the call was forwarded. */
+export type ActiveCall = { call: CallRow; businessId: string; callerNumber: string | null };
 
 export const FOLLOW_UP_MESSAGE = 'Follow up needed: the system had a problem during this call. Listen to the recording or read the transcript.';
 
@@ -25,14 +26,16 @@ export async function phoneLineState(db: Db, toNumber: string): Promise<'open' |
 export async function startCall(db: Db, e: CallStart): Promise<ActiveCall | null> {
   const to = normaliseUkPhone(e.toNumber);
   if (!to) return null;
-  const [biz] = await db.select({ id: businesses.id, paused: businesses.phonePausedAt, closed: businesses.closedAt }).from(businesses).where(eq(businesses.phoneNumber, to));
+  const [biz] = await db.select({ id: businesses.id, usual: businesses.usualNumber, paused: businesses.phonePausedAt, closed: businesses.closedAt }).from(businesses).where(eq(businesses.phoneNumber, to));
   if (!biz) return null;
+  // Some networks show the number that forwarded the call. Taken as the caller's, it would make strangers one client.
+  const shown = e.fromNumber ? normaliseUkPhone(e.fromNumber) ?? e.fromNumber : null;
+  const from = shown === to || shown === biz.usual ? null : shown;
   const known = () => db.select().from(calls).where(and(eq(calls.providerCallId, e.providerCallId), eq(calls.businessId, biz.id)));
   if (biz.paused || biz.closed) {
     const [call] = await known();
-    return call ? { call, businessId: biz.id } : null;
+    return call ? { call, businessId: biz.id, callerNumber: from } : null;
   }
-  const from = e.fromNumber ? normaliseUkPhone(e.fromNumber) ?? e.fromNumber : null;
   const [client] = from
     ? await db.select({ id: clients.id }).from(clients).where(and(eq(clients.businessId, biz.id), eq(clients.phone, from)))
     : [];
@@ -41,7 +44,7 @@ export async function startCall(db: Db, e: CallStart): Promise<ActiveCall | null
     clientId: client?.id ?? null, startedAt: e.startedAt, status: 'in_progress', outcome: null,
   }).onConflictDoNothing({ target: calls.providerCallId });
   const [call] = await known();
-  return call ? { call, businessId: biz.id } : null;
+  return call ? { call, businessId: biz.id, callerNumber: from } : null;
 }
 
 /** The call a mid-call message belongs to; opens it if the start message never arrived. */
@@ -68,7 +71,7 @@ export function outcomeFor(
   return endedReason === 'customer-ended-call' || endedReason === NO_REPORT ? 'abandoned' : 'faq';
 }
 
-type Ending = Pick<CallEnd, 'endedReason' | 'transcript' | 'recordingUrl'> & { durationSeconds: number };
+type Ending = Pick<CallEnd, 'endedReason' | 'transcript' | 'recordingUrl' | 'phoneCompanyCallId' | 'costMicros'> & { durationSeconds: number };
 
 /** Marks a locked call as ended, ready for its job sheet. A call that only hit errors leaves the owner a follow-up. */
 async function finish(tx: Db, row: CallRow, end: Ending): Promise<CallRow> {
@@ -92,7 +95,7 @@ export async function endCall(db: Db, e: CallEnd): Promise<{ call: CallRow; firs
   const active = await startCall(db, e);
   if (!active) return null;
   const ending: Ending = {
-    endedReason: e.endedReason, transcript: e.transcript, recordingUrl: e.recordingUrl,
+    endedReason: e.endedReason, transcript: e.transcript, recordingUrl: e.recordingUrl, phoneCompanyCallId: e.phoneCompanyCallId, costMicros: e.costMicros,
     durationSeconds: Math.max(0, Math.round((e.endedAt.getTime() - e.startedAt.getTime()) / 1000)),
   };
   return db.transaction(async (tx) => {
@@ -114,7 +117,7 @@ export async function closeStuckCalls(db: Db, now: Date): Promise<number> {
     await db.transaction(async (tx) => {
       const [row] = await tx.select().from(calls).where(and(eq(calls.id, id), stuck)).for('update');
       if (!row) return;
-      await finish(tx as unknown as Db, row, { endedReason: NO_REPORT, transcript: [], recordingUrl: null, durationSeconds: 0 });
+      await finish(tx as unknown as Db, row, { endedReason: NO_REPORT, transcript: [], recordingUrl: null, phoneCompanyCallId: null, costMicros: null, durationSeconds: 0 });
       closed++;
     });
   });

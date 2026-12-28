@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { createTestDb } from '@/test/db';
 import { seedSalon } from '@/test/fixtures';
@@ -17,6 +17,41 @@ async function setup() {
   }).where(eq(businesses.id, s.biz.id));
   return { db, s };
 }
+
+afterEach(() => vi.unstubAllEnvs());
+
+describe('what the phone service is asked for', () => {
+  const opts = { serverUrl: 'https://x.test', secret: 'sh', model: 'm' };
+  it('a recording, a time limit, British hearing and a way to hang up', async () => {
+    const { db, s } = await setup();
+    const a = buildAssistant(await getSettings(db, s.biz.id), now, opts);
+    expect(a.artifactPlan).toMatchObject({ recordingEnabled: true, recordingFormat: 'mp3', pcapEnabled: false });
+    expect(a.model.tools.at(-1)).toEqual({ type: 'endCall' });
+    expect(a).not.toHaveProperty('recordingEnabled');
+    expect(a).not.toHaveProperty('endCallFunctionEnabled');
+    expect(a.maxDurationSeconds).toBe(900);
+    expect(a.transcriber).toEqual({ provider: 'deepgram', model: 'nova-3', language: 'en-GB' });
+    expect(a.analysisPlan).toEqual({ summaryPlan: { enabled: false }, successEvaluationPlan: { enabled: false } });
+  });
+  it('its own log of the call, only while practising', async () => {
+    const { db, s } = await setup();
+    await db.update(businesses).set({ stage: 'practice' });
+    expect(buildAssistant(await getSettings(db, s.biz.id), now, opts).artifactPlan.loggingEnabled).toBe(true);
+    await db.update(businesses).set({ stage: 'live' });
+    expect(buildAssistant(await getSettings(db, s.biz.id), now, opts).artifactPlan.loggingEnabled).toBe(false);
+  });
+  it('the voice chosen for the business, or the standard one, which must be set for real calls', async () => {
+    const { db, s } = await setup();
+    const voice = async () => buildAssistant(await getSettings(db, s.biz.id), now, opts).voice.voiceId;
+    expect(await voice()).toBe('british-female-warm');
+    vi.stubEnv('MESSAGING_MODE', 'live');
+    await expect(voice()).rejects.toThrow('DEFAULT_VOICE_ID is not set');
+    vi.stubEnv('DEFAULT_VOICE_ID', 'v9');
+    expect(await voice()).toBe('v9');
+    await db.update(businesses).set({ voiceId: 'own' });
+    expect(await voice()).toBe('own');
+  });
+});
 
 describe('agent instructions', () => {
   it('include the business facts and every fixed rule', async () => {

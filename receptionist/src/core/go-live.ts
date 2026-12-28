@@ -11,6 +11,7 @@ export function goLiveList(b: Business, sub: Subscription | null): GoLiveItem[] 
     dated('Agreement signed', b.agreementSignedOn, 'Both of you sign the data processing agreement'),
     dated('Privacy page linked from their website', b.privacyLinkedOn, 'Give them the link to their privacy page'),
     { label: 'Phone number set', done: !!b.phoneNumber, note: b.phoneNumber ? '' : 'Add it under Phone' },
+    dated("Test call shows the caller's own number", b.callerIdCheckedOn, 'Ring their usual number from a mobile, and look at the number on the call page'),
     { label: 'Payment set up', done: paying, note: paying ? '' : sub?.status === 'awaiting' ? 'Waiting for the owner to enter their card' : 'Set up a plan and send the payment link' },
     ...(b.handlesHealth ? [
       dated('Risk assessment done', b.dpiaDoneOn, 'Needed because callers may mention their health'),

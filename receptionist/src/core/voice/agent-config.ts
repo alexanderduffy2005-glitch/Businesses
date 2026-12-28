@@ -2,7 +2,8 @@
 import type { Settings } from '../settings';
 import { TIMEZONE } from '../availability';
 import { WEEKDAYS } from '../time';
-import { TOOL_NAMES, DEFAULT_VOICE_ID, type ToolName } from './types';
+import { mode, need, type Env } from '../env';
+import { TOOL_NAMES, type ToolName } from './types';
 
 export { TOOL_NAMES, type ToolName } from './types';
 
@@ -110,11 +111,20 @@ export type AssistantConfig = {
   firstMessage: string;
   model: { provider: 'anthropic'; model: string; messages: { role: 'system'; content: string }[]; tools: object[] };
   voice: { provider: '11labs'; voiceId: string };
-  recordingEnabled: true;
-  endCallFunctionEnabled: true;
+  transcriber: { provider: 'deepgram'; model: 'nova-3'; language: 'en-GB' };
+  /** loggingEnabled: the phone service's own detailed log, for putting things right while practising. */
+  artifactPlan: { recordingEnabled: true; recordingFormat: 'mp3'; pcapEnabled: false; loggingEnabled: boolean };
+  analysisPlan: { summaryPlan: { enabled: false }; successEvaluationPlan: { enabled: false } };
+  maxDurationSeconds: number;
   serverMessages: ['tool-calls', 'end-of-call-report', 'status-update'];
   server: { url: string; headers: { 'x-vapi-secret': string } };
 };
+
+/** Longest call, so one left open cannot run up a bill. */
+const MAX_CALL_SECONDS = 900;
+
+/** The voice used when a business has none of its own. Real calls need a real one. */
+const defaultVoice = (env: Env = process.env) => (mode(env, 'MESSAGING_MODE') === 'live' ? need(env, 'DEFAULT_VOICE_ID') : env.DEFAULT_VOICE_ID || 'british-female-warm');
 
 /** The business's own greeting, or the standard one. Either way the caller hears that the call is recorded. */
 function greeting(own: string | null, name: string, agentName: string) {
@@ -136,11 +146,13 @@ export function buildAssistant(st: Settings, now: Date, opts: { serverUrl: strin
       provider: 'anthropic',
       model: opts.model,
       messages: [{ role: 'system', content: buildSystemPrompt(st, now, !!opts.callBack) }],
-      tools: toolDefinitions().map((t) => ({ type: 'function', function: t, server })),
+      tools: [...toolDefinitions().map((t) => ({ type: 'function', function: t, server })), { type: 'endCall' }],
     },
-    voice: { provider: '11labs', voiceId: b.voiceId || DEFAULT_VOICE_ID },
-    recordingEnabled: true,
-    endCallFunctionEnabled: true,
+    voice: { provider: '11labs', voiceId: b.voiceId || defaultVoice() },
+    transcriber: { provider: 'deepgram', model: 'nova-3', language: 'en-GB' },
+    artifactPlan: { recordingEnabled: true, recordingFormat: 'mp3', pcapEnabled: false, loggingEnabled: b.stage === 'practice' },
+    analysisPlan: { summaryPlan: { enabled: false }, successEvaluationPlan: { enabled: false } }, // we write our own
+    maxDurationSeconds: MAX_CALL_SECONDS,
     serverMessages: ['tool-calls', 'end-of-call-report', 'status-update'],
     server,
   };

@@ -233,7 +233,7 @@ describe('deleting a client', () => {
 describe('nothing that finishes late brings them back', () => {
   beforeEach(() => { vi.spyOn(console, 'error').mockImplementation(() => {}); });
   const start = { providerCallId: 'late', toNumber: LINE, fromNumber: EMMA, startedAt: at('2027-01-20T09:00') };
-  const report = { ...start, endedAt: at('2027-01-20T09:02'), endedReason: 'customer-ended-call', transcript: [{ speaker: 'caller' as const, text: 'Emma, sore scalp' }], recordingUrl: 'https://rec.test/1' };
+  const report = { ...start, endedAt: at('2027-01-20T09:02'), endedReason: 'customer-ended-call', transcript: [{ speaker: 'caller' as const, text: 'Emma, sore scalp' }], recordingUrl: 'https://rec.test/1', phoneCompanyCallId: null, costMicros: null };
   const ended = async () => (await endCall(db, report))!.call;
 
   it.each([['finishes', async () => sheet], ['fails', async () => { throw new Error('model down'); }]] as const)('a job sheet that %s', async (_, result) => {

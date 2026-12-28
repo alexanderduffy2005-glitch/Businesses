@@ -68,6 +68,7 @@ export async function createBusiness(db: Db, actor: SessionUser, input: { name: 
 const businessPatch = z.object({
   name: z.string().trim().min(1).max(120),
   phoneNumber: z.string().trim().nullable(),
+  usualNumber: z.string().trim().nullable(),
   minNoticeMinutes: z.number().int().min(0).max(60 * 24 * 14),
   cancelNoticeMinutes: z.number().int().min(0).max(60 * 24 * 14),
   maxDaysAhead: z.number().int().min(1).max(365),
@@ -93,6 +94,7 @@ const businessPatch = z.object({
   agreementSignedOn: day,
   privacyLinkedOn: day,
   dpiaDoneOn: day,
+  callerIdCheckedOn: day,
 }).partial();
 export type BusinessPatch = z.infer<typeof businessPatch>;
 const OWNER_FIELDS = new Set(['notificationPrefs', 'notifyMobile', 'notifyEmail', 'callBackHangUps', 'recordingDays', 'privacyContact']);
@@ -108,6 +110,10 @@ export async function updateBusiness(db: Db, actor: SessionUser, businessId: str
       .where(and(eq(businesses.phoneNumber, phone), ne(businesses.id, businessId)));
     if (taken) throw new ValidationError('That number is already used by another business');
     patch.phoneNumber = phone;
+  }
+  if (patch.usualNumber) {
+    patch.usualNumber = normaliseUkPhone(patch.usualNumber);
+    if (!patch.usualNumber) throw new ValidationError('Their usual number is not a valid UK number');
   }
   const wanted = [...new Set((patch.callerQuestions ?? []).flatMap((q) => q.serviceIds ?? []))];
   if (wanted.length) {

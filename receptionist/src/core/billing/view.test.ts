@@ -12,7 +12,7 @@ import { closePeriods, rollPeriods } from './periods';
 import { endPlan, setPlan } from './plans';
 import { playPayment, testPayments } from './test-payments';
 import { toMinutes } from './usage';
-import { billingOverview, billingView } from './view';
+import { billingOverview, billingView, callCosts } from './view';
 
 const founder: SessionUser = { id: 'f', role: 'founder', businessId: null };
 const ownerOf = (businessId: string): SessionUser => ({ id: 'o', role: 'owner', businessId });
@@ -115,4 +115,18 @@ it("the founder's company is saved once, by the founder only", async () => {
   await updateCompany(db, founder, { name: 'Answered Ltd', vatRegistered: true });
   expect(await getCompany(db)).toEqual({ name: 'Answered Ltd', vatRegistered: true });
   await expect(updateCompany(db, ownerOf('x'), { name: 'Mine', vatRegistered: false })).rejects.toBeInstanceOf(ForbiddenError);
+});
+
+it('adds up what the calls cost us this month, and for each minute', async () => {
+  const db = await createTestDb();
+  const a = (await seedSalon(db, 'a')).biz.id, b = (await seedSalon(db, 'b')).biz.id;
+  await addCall(db, a, null, { startedAt: at('2027-01-02T10:00'), durationSeconds: 120, costMicros: 300_000 });
+  await addCall(db, a, null, { startedAt: at('2027-01-03T10:00'), durationSeconds: 60, costMicros: 60_000 });
+  await addCall(db, a, null, { startedAt: at('2027-01-04T10:00'), durationSeconds: 600, costMicros: null }); // pretend
+  await addCall(db, a, null, { startedAt: at('2026-12-31T10:00'), durationSeconds: 60, costMicros: 9_000_000 });
+  await addCall(db, b, null, { startedAt: at('2027-01-04T10:00'), durationSeconds: 0, costMicros: 10_000 });
+  const costs = await callCosts(db, { startsOn: '2027-01-01', endsOn: '2027-02-01' });
+  expect(costs.get(a)).toEqual({ cents: 36, perMinuteCents: 12 });
+  expect(costs.get(b)).toEqual({ cents: 1, perMinuteCents: null });
+  expect((await billingOverview(db, at('2027-01-10T10:00'))).map((r) => r.cost)).toEqual([{ cents: 36, perMinuteCents: 12 }, { cents: 1, perMinuteCents: null }]);
 });

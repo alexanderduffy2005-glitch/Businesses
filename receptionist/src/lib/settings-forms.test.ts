@@ -59,6 +59,6 @@ describe('privacy and going live', () => {
     expect(parsePrivacyForm(form({ recordingDays: '45.5' }))).toEqual({ recordingDays: 0, privacyContact: null });
   });
   it('reads the dates, and a blank one means not done yet', () => {
-    expect(parseGoLiveForm(form({ handlesHealth: 'on', agreementSignedOn: '2027-01-04', dpiaDoneOn: '' }))).toEqual({ handlesHealth: true, agreementSignedOn: '2027-01-04', privacyLinkedOn: null, dpiaDoneOn: null });
+    expect(parseGoLiveForm(form({ handlesHealth: 'on', agreementSignedOn: '2027-01-04', dpiaDoneOn: '', callerIdCheckedOn: '2027-01-05' }))).toEqual({ handlesHealth: true, agreementSignedOn: '2027-01-04', privacyLinkedOn: null, dpiaDoneOn: null, callerIdCheckedOn: '2027-01-05' });
   });
 });

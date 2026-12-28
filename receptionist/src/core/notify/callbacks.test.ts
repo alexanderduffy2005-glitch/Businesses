@@ -200,7 +200,7 @@ describe('the call-back as a call', () => {
     await start(new FakeDialler({ ok: true, providerCallId: 'out-1' }), plus(MON10, 7));
     const [cb] = await rows();
     await startCall(db, event('out-1'));
-    const ended = await endCall(db, { ...event('out-1'), endedAt: plus(MON10, 8), endedReason: 'customer-did-not-answer', transcript: [], recordingUrl: null });
+    const ended = await endCall(db, { ...event('out-1'), endedAt: plus(MON10, 8), endedReason: 'customer-did-not-answer', transcript: [], recordingUrl: null, phoneCompanyCallId: null, costMicros: null });
     expect(ended!.call).toMatchObject({ id: cb.resultCallId, direction: 'outbound', outcome: 'no_answer', fromNumber: CALLER, toNumber: LINE });
     await summariseCall(db, ended!.call.id, new BasicJobSheetWriter());
     await processOutbox(db, plus(MON10, 9));

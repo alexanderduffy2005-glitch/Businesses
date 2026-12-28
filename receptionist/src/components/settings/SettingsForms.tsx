@@ -62,6 +62,7 @@ export function SettingsForms({ s, founder }: Props) {
           <h2>Phone</h2>
           <ActionForm action={bind(savePhoneAction) as never}>
             <label>Phone number (the AI line)<input id="phone-number" name="phoneNumber" defaultValue={s.business.phoneNumber ?? ''} placeholder="+44…" /></label>
+            <label>Their usual number (the one they forward to us)<input id="phone-usual" name="usualNumber" defaultValue={s.business.usualNumber ?? ''} placeholder="+44…" /></label>
             <label>Voice id (from the voice library)<input id="phone-voice" name="voiceId" defaultValue={s.business.voiceId ?? ''} placeholder="Standard British voice" /></label>
             <h3 style={{ margin: '8px 0 0' }}>Questions to ask callers</h3>
             <p className="muted" style={{ margin: 0 }}>The answers appear on the booking and the job sheet. Leave services empty to ask for every service.</p>

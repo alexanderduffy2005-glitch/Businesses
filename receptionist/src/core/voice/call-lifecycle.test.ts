@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { breakRow, createTestDb } from '@/test/db';
 import { seedSalon } from '@/test/fixtures';
-import { businesses, calls, inboxItems } from '@/db/schema';
+import { businesses, calls, clients, inboxItems } from '@/db/schema';
 import { startCall, endCall, closeStuckCalls, getActiveCall, recordAction, outcomeFor } from './call-lifecycle';
 import type { CallEnd } from './types';
 
@@ -19,7 +19,33 @@ const start = (over: Partial<{ providerCallId: string; toNumber: string; fromNum
   ({ providerCallId: 'v1', toNumber: '01632 960001', fromNumber: '+447700900999', startedAt: t0, ...over });
 const end = (over: Partial<CallEnd> = {}): CallEnd => ({
   ...start(), endedAt: new Date(t0.getTime() + 95_000), endedReason: 'assistant-ended-call',
-  transcript: [{ speaker: 'agent', text: 'Hi' }, { speaker: 'caller', text: 'Hello' }], recordingUrl: null, ...over,
+  transcript: [{ speaker: 'agent', text: 'Hi' }, { speaker: 'caller', text: 'Hello' }], recordingUrl: null, phoneCompanyCallId: null, costMicros: null, ...over,
+});
+
+describe('a number that is not the caller’s', () => {
+  it("the business's own usual number counts as hidden", async () => {
+    const { db, s } = await setup();
+    await db.update(businesses).set({ usualNumber: '+442079460000' }).where(eq(businesses.id, s.biz.id));
+    await db.insert(clients).values({ businessId: s.biz.id, name: 'Wrongly Joined', phone: '+442079460000' });
+    expect(await startCall(db, start({ fromNumber: '020 7946 0000' }))).toMatchObject({ callerNumber: null, call: { fromNumber: 'withheld', clientId: null } });
+  });
+  it('so does the AI line itself', async () => {
+    const { db } = await setup();
+    expect(await startCall(db, start({ fromNumber: NUMBER }))).toMatchObject({ callerNumber: null, call: { fromNumber: 'withheld' } });
+  });
+  it('anyone else is themselves', async () => {
+    const { db } = await setup();
+    expect(await startCall(db, start({ fromNumber: '07700 900999' }))).toMatchObject({ callerNumber: '+447700900999', call: { fromNumber: '+447700900999' } });
+  });
+});
+
+it('saves what the call cost and the phone company’s reference, even when the report is late', async () => {
+  const { db } = await setup();
+  const paid = { costMicros: 480_000, phoneCompanyCallId: 'CA1' };
+  expect((await endCall(db, end(paid)))!.call).toMatchObject(paid);
+  await startCall(db, start({ providerCallId: 'v2' }));
+  await closeStuckCalls(db, new Date(t0.getTime() + 2 * 3600_000));
+  expect((await endCall(db, end({ ...paid, providerCallId: 'v2' })))!.call).toMatchObject(paid);
 });
 
 describe('call lifecycle', () => {
