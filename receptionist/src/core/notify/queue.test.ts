@@ -69,6 +69,10 @@ describe('turning events into messages', () => {
     expect(await brief(w)).toEqual([
       'client.moved email queued', 'client.moved sms queued', 'staff.gone email Sarah queued', 'staff.gone sms Sarah queued', 'staff.moved sms James queued',
     ]);
+    // Sarah is told about the time she knew; James's text can tell that the booking is new to him.
+    expect((await all(w.db)).find((m) => m.kind === 'staff.gone')!.data).toEqual({
+      startsAt: '2027-01-05T12:00:00.000Z', staffId: w.s.james.id, previousStartsAt: '2027-01-05T10:00:00.000Z', previousStaffId: w.s.sarah.id,
+    });
   });
 
   it('a move on a call tells the person who lost the booking; the job sheet tells the other', async () => {

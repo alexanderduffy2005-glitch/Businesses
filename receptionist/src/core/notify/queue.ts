@@ -49,13 +49,18 @@ const CHANGES: Record<string, { client: MessageKind; staff: MessageKind }> = {
 };
 
 async function bookingChanged(tx: Db, e: Event, now: Date) {
-  const p = e.payload as { bookingId: string; callId?: string | null; startsAt?: string; staffId?: string; previousStaffId?: string };
+  const p = e.payload as {
+    bookingId: string; callId?: string | null; startsAt?: string; staffId?: string; previousStartsAt?: string; previousStaffId?: string;
+  };
   const [row] = await tx.select({ b: bookings, client: clients }).from(bookings).innerJoin(clients, eq(clients.id, bookings.clientId))
     .where(and(eq(bookings.id, p.bookingId), eq(bookings.businessId, e.businessId)));
   if (!row) return;
   const kinds = CHANGES[e.kind];
   // The change as it was made: a message about it is dropped if the booking has changed again by the time it is sent.
-  const data = { startsAt: p.startsAt ?? row.b.startsAt.toISOString(), staffId: p.staffId ?? row.b.staffId };
+  const data = {
+    startsAt: p.startsAt ?? row.b.startsAt.toISOString(), staffId: p.staffId ?? row.b.staffId,
+    ...(p.previousStartsAt ? { previousStartsAt: p.previousStartsAt, previousStaffId: p.previousStaffId } : {}),
+  };
   const about = { bookingId: row.b.id, callId: p.callId ?? null, data };
   await insertClientMessages(tx, row.client, { ...about, businessId: e.businessId, groupKey: e.id, kind: kinds.client, dueAt: now },
     (channel) => `${e.id}:client::${channel}`);
