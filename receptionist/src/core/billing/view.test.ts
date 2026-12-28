@@ -111,10 +111,13 @@ describe("the founder's list", () => {
 
 it("the founder's company is saved once, by the founder only", async () => {
   const db = await createTestDb();
-  await updateCompany(db, founder, { name: ' Answered Ltd ', vatRegistered: false });
-  await updateCompany(db, founder, { name: 'Answered Ltd', vatRegistered: true });
-  expect(await getCompany(db)).toEqual({ name: 'Answered Ltd', vatRegistered: true });
-  await expect(updateCompany(db, ownerOf('x'), { name: 'Mine', vatRegistered: false })).rejects.toBeInstanceOf(ForbiddenError);
+  await updateCompany(db, founder, { name: ' Answered Ltd ', vatRegistered: false, callBacksAgreedOn: null });
+  await updateCompany(db, founder, { name: 'Answered Ltd', vatRegistered: true, callBacksAgreedOn: null });
+  expect(await getCompany(db)).toEqual({ name: 'Answered Ltd', vatRegistered: true, callBacksAgreedOn: null });
+  await updateCompany(db, founder, { name: 'Answered Ltd', vatRegistered: true, callBacksAgreedOn: '2027-01-05' });
+  expect((await getCompany(db)).callBacksAgreedOn).toBe('2027-01-05');
+  await expect(updateCompany(db, founder, { name: 'A', vatRegistered: true, callBacksAgreedOn: '2027-02-31' })).rejects.toThrow('date');
+  await expect(updateCompany(db, ownerOf('x'), { name: 'Mine', vatRegistered: false, callBacksAgreedOn: null })).rejects.toBeInstanceOf(ForbiddenError);
 });
 
 it('adds up what the calls cost us this month, and for each minute', async () => {

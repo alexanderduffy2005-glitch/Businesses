@@ -5,7 +5,7 @@ import { displayPhone } from '../phone';
 export type NoticeSection = { heading: string; paragraphs: string[] };
 
 /** Only public facts go in: never the owner's own mobile or email, which are for job sheets. */
-export function privacyNotice(b: Business, companyName: string): NoticeSection[] {
+export function privacyNotice(b: Business, companyName: string, mayRingBack: boolean): NoticeSection[] {
   const phone = b.phoneNumber ? displayPhone(b.phoneNumber) : null;
   const ask = b.privacyContact ? `Contact us at ${b.privacyContact}.` : phone ? `Please ring ${phone} and leave a message.` : 'Ask any member of the team.';
   const helper = companyName.trim() ? `${companyName.trim()}, which runs the phone service for us` : 'a company that runs the phone service for us';
@@ -17,7 +17,7 @@ export function privacyNotice(b: Business, companyName: string): NoticeSection[]
     { heading: 'What happens when you call', paragraphs: [
       `Calls to ${b.name} may be answered by an AI assistant. It can answer questions, book, move or cancel an appointment, and take a message.`,
       'Calls are recorded and written down, and the AI writes a short summary for us. You are told at the start of the call that it is recorded. If you would rather not be recorded, hang up and contact us another way.',
-      'If you hang up before getting help, we may ring you back once.',
+      ...(mayRingBack && b.callBackHangUps ? ['If you hang up before getting help, we may ring you back once.'] : []),
     ] },
     { heading: 'What we keep and why', paragraphs: [
       `We keep your name, phone number${b.requiresAddress ? ', address' : ''} and email address if you give them, your bookings, your answers to our questions, and the recording, written copy and summary of your calls.`,

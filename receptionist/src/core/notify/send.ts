@@ -1,9 +1,10 @@
 /** Sends what is due: each message once, trying again only when it certainly did not go. */
 import { and, asc, eq, lt, lte } from 'drizzle-orm';
 import type { Db } from '@/db/client';
-import { bookings, clients, inboxItems, messages, type Message } from '@/db/schema';
+import { bookings, businesses, clients, inboxItems, messages, type Message } from '@/db/schema';
 import { displayPhone } from '../phone';
 import { each, read, type Now } from '../run';
+import { PRACTICE_REASON, mayReach } from '../stage';
 import { formatDateTime } from '../time';
 import { UNREACHABLE, render } from './render';
 import { RETRY_MINUTES, textDueAt, type Hold } from './timing';
@@ -82,6 +83,10 @@ async function sendOne(db: Db, m: Message, senders: Senders, clock: Now, baseUrl
     content = r.send;
     const { to, subject, text, html } = content;
     await db.update(messages).set({ to, subject, text, html }).where(eq(messages.id, m.id));
+    if (m.audience !== 'founder') {
+      const [business] = await db.select({ stage: businesses.stage }).from(businesses).where(eq(businesses.id, m.businessId));
+      if (!(await mayReach(db, business, to))) return { status: 'skipped', error: PRACTICE_REASON };
+    }
   } catch (e) {
     console.error(`message ${m.id} could not be written`, e);
     return afterFailure(m, read(clock), 'The message could not be written', true);

@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { asc, eq } from 'drizzle-orm';
 import { breakRow, createTestDb } from '@/test/db';
-import { seedSalon, addBooking } from '@/test/fixtures';
-import { bookings, businesses, clients, inboxItems, messages, services, staff } from '@/db/schema';
+import { seedSalon, addBooking, addPlan } from '@/test/fixtures';
+import { approvedContacts, bookings, businesses, clients, inboxItems, messages, services, staff, users } from '@/db/schema';
 import type { Db } from '@/db/client';
 import { sendDue } from './send';
 import { getSenders } from './senders';
@@ -256,5 +256,30 @@ describe('long and broken runs', () => {
     await breakRow(db, 'messages', 'id', bad.id);
     await sendDue(db, senders(new Fake()), now, BASE);
     expect((await row(good.id)).status).toBe('sent');
+  });
+});
+
+describe('a practice business', () => {
+  beforeEach(async () => { await db.update(businesses).set({ stage: 'practice' }); });
+
+  it('a text to a stranger is written, kept and not sent, and the owner is not asked to ring them', async () => {
+    const m = await queue(), f = new Fake();
+    expect(await sendDue(db, senders(f), now, BASE)).toEqual({ sent: 0, failed: 0, skipped: 1 });
+    expect(await row(m.id)).toMatchObject({ status: 'skipped', error: 'Practice: not sent', to: '+447700900123', text: expect.stringContaining('booked') });
+    expect(f.sent).toEqual([]);
+    expect(await inbox()).toEqual([]);
+  });
+  it('approved people get theirs', async () => {
+    await db.insert(approvedContacts).values([{ name: 'Emma', mobile: '+447700900123' }, { name: 'Emma', email: 'emma@example.com' }]);
+    await queue(); await queue({ channel: 'email' });
+    expect(await sendDue(db, senders(new Fake()), now, BASE)).toMatchObject({ sent: 2, skipped: 0 });
+  });
+  it('messages to the founder always go', async () => {
+    vi.stubEnv('FOUNDER_EMAIL', 'me@example.com');
+    await db.insert(users).values({ email: 'me@example.com', name: 'Me', role: 'founder', passwordHash: 'x' });
+    await addPlan(db, s.biz.id, { status: 'active' });
+    const m = await queue({ audience: 'founder', channel: 'email', kind: 'founder.payment-failed', bookingId: null, data: {} });
+    await sendDue(db, senders(new Fake()), now, BASE);
+    expect((await row(m.id)).error).not.toBe('Practice: not sent');
   });
 });

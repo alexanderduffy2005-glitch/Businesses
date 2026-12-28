@@ -14,6 +14,7 @@ import { deletedOn, upcomingBookings } from '@/core/privacy/closing';
 import { formatDateTime, localDate } from '@/core/time';
 import { goLiveList } from '@/core/go-live';
 import { closeBusinessAction, pausePhoneAction, reopenBusinessAction, saveGoLiveAction } from '@/lib/settings-actions';
+import { setStageAction } from '@/lib/stage-actions';
 import { hasUnpaid } from '@/core/billing/view';
 import { PlanForm } from '@/components/settings/PlanForm';
 import { SettingsForms } from '@/components/settings/SettingsForms';
@@ -23,13 +24,14 @@ export default async function AdminBusiness({ params }: { params: Promise<{ busi
   const { db } = await requireFounder();
   const s = await orNotFound(getSettings(db, businessId));
   const sub = await liveSubscription(db, businessId);
-  const { closedAt } = s.business;
+  const { closedAt } = s.business, live = s.business.stage === 'live';
+  const list = goLiveList(s.business, sub), todo = list.filter((x) => !x.done).map((x) => x.label);
   const coming = await upcomingBookings(db, businessId, new Date());
   const email = await billingEmail(db, businessId);
   return (
     <div className="stack">
       <div className="row" style={{ justifyContent: 'space-between' }}>
-        <h1>{s.business.name}</h1>
+        <h1>{s.business.name} <span className={live ? 'tag ai' : 'tag'}>{live ? 'Live' : 'Practice'}</span></h1>
         <Link className="btn" href={`/b/${s.business.slug}/calendar`}>Open dashboard</Link>
       </div>
       <nav className="row" aria-label="Sections">
@@ -38,7 +40,7 @@ export default async function AdminBusiness({ params }: { params: Promise<{ busi
       <section className="card stack" id="ready" style={{ maxWidth: 900 }}>
         <h2>Ready to go live</h2>
         <ul className="checks">
-          {goLiveList(s.business, sub).map((x) => <li key={x.label}><span aria-hidden>{x.done ? '✓' : '○'}</span> {x.label}{x.note && <span className="muted"> · {x.note}</span>}<span className="sr">{x.done ? ' (done)' : ' (still to do)'}</span></li>)}
+          {list.map((x) => <li key={x.label}><span aria-hidden>{x.done ? '✓' : '○'}</span> {x.label}{x.note && <span className="muted"> · {x.note}</span>}<span className="sr">{x.done ? ' (done)' : ' (still to do)'}</span></li>)}
         </ul>
         <ActionForm action={saveGoLiveAction.bind(null, businessId)}>
           <label className="row" style={{ display: 'flex' }}><input id="live-health" name="handlesHealth" type="checkbox" style={{ width: 'auto' }} defaultChecked={s.business.handlesHealth} /> Callers may talk about their health</label>
@@ -49,6 +51,12 @@ export default async function AdminBusiness({ params }: { params: Promise<{ busi
             <label>Caller&apos;s number checked on<input id="live-caller-id" name="callerIdCheckedOn" type="date" defaultValue={s.business.callerIdCheckedOn ?? ''} /></label>
           </div>
         </ActionForm>
+        <p style={{ margin: 0 }}>{live
+          ? <><strong>This business is live.</strong> Anyone can ring it, and its clients get real messages.</>
+          : <><strong>This business is practising.</strong> Only people on the <Link href="/admin/approved">approved list</Link> can ring it, and only they get its messages.</>}</p>
+        {live
+          ? <ActionButton action={setStageAction.bind(null, businessId, 'practice')} className="danger" confirm="Go back to practice? Everyone who is not on the approved list will be turned away.">Back to practice</ActionButton>
+          : <ActionButton action={setStageAction.bind(null, businessId, 'live')} confirm={todo.length ? `Still to do:\n${todo.map((x) => `- ${x}`).join('\n')}\n\nGo live anyway?` : 'Go live? Anyone will be able to ring, and clients will get real messages.'}>Go live</ActionButton>}
       </section>
       <section className="card" id="plan" style={{ maxWidth: 900 }}>
         <h2>Plan</h2>

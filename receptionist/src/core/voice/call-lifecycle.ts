@@ -5,6 +5,7 @@ import { businesses, calls, clients, inboxItems, type CallAction, type CallRow }
 import type { CallOutcome } from '../calls';
 import { normaliseUkPhone } from '../phone';
 import { each } from '../run';
+import { mayReach } from '../stage';
 import type { CallEnd, CallStart } from './types';
 
 /** callerNumber is null when it is hidden, or is the business's own because the call was forwarded. */
@@ -12,27 +13,27 @@ export type ActiveCall = { call: CallRow; businessId: string; callerNumber: stri
 
 export const FOLLOW_UP_MESSAGE = 'Follow up needed: the system had a problem during this call. Listen to the recording or read the transcript.';
 
-/** Whether a number is answered: "stopped" while the founder has paused it, or once its business has closed. */
-export async function phoneLineState(db: Db, toNumber: string): Promise<'open' | 'stopped' | 'unknown'> {
+/** Whether a number is answered: "stopped" while the founder has paused it, or once its business has closed. "practice" answers approved people only. */
+export async function phoneLineState(db: Db, toNumber: string): Promise<'open' | 'stopped' | 'practice' | 'unknown'> {
   const to = normaliseUkPhone(toNumber);
-  const [b] = to ? await db.select({ paused: businesses.phonePausedAt, closed: businesses.closedAt }).from(businesses).where(eq(businesses.phoneNumber, to)) : [];
-  return !b ? 'unknown' : b.paused || b.closed ? 'stopped' : 'open';
+  const [b] = to ? await db.select({ stage: businesses.stage, paused: businesses.phonePausedAt, closed: businesses.closedAt }).from(businesses).where(eq(businesses.phoneNumber, to)) : [];
+  return !b ? 'unknown' : b.paused || b.closed ? 'stopped' : b.stage === 'practice' ? 'practice' : 'open';
 }
 
 /**
  * Finds the business by the number dialled and opens (or re-opens) its call record. Null when no business uses the
- * number, or its line is stopped; a call that began before it was stopped carries on.
+ * number, its line is stopped, or it is practising and the caller is not approved; a call already open carries on.
  */
 export async function startCall(db: Db, e: CallStart): Promise<ActiveCall | null> {
   const to = normaliseUkPhone(e.toNumber);
   if (!to) return null;
-  const [biz] = await db.select({ id: businesses.id, usual: businesses.usualNumber, paused: businesses.phonePausedAt, closed: businesses.closedAt }).from(businesses).where(eq(businesses.phoneNumber, to));
+  const [biz] = await db.select({ id: businesses.id, stage: businesses.stage, usual: businesses.usualNumber, paused: businesses.phonePausedAt, closed: businesses.closedAt }).from(businesses).where(eq(businesses.phoneNumber, to));
   if (!biz) return null;
   // Some networks show the number that forwarded the call. Taken as the caller's, it would make strangers one client.
   const shown = e.fromNumber ? normaliseUkPhone(e.fromNumber) ?? e.fromNumber : null;
   const from = shown === to || shown === biz.usual ? null : shown;
   const known = () => db.select().from(calls).where(and(eq(calls.providerCallId, e.providerCallId), eq(calls.businessId, biz.id)));
-  if (biz.paused || biz.closed) {
+  if (biz.paused || biz.closed || !(await mayReach(db, biz, from ?? ''))) {
     const [call] = await known();
     return call ? { call, businessId: biz.id, callerNumber: from } : null;
   }

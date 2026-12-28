@@ -6,6 +6,7 @@ import { getDb } from '@/db';
 import { businesses } from '@/db/schema';
 import { getCompany } from '@/core/billing/company';
 import { privacyNotice } from '@/core/privacy/notice';
+import { callBacksAllowed } from '@/core/stage';
 
 type Props = { params: Promise<{ businessSlug: string }> };
 
@@ -17,14 +18,15 @@ const load = cache(async (slug: string) => {
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const b = await load((await params).businessSlug);
   // Not for search engines until the business is really taking calls.
-  return b ? { title: `Privacy · ${b.name}`, description: `How ${b.name} looks after your information`, ...(b.phoneNumber ? {} : { robots: { index: false } }) } : { robots: { index: false } };
+  return b ? { title: `Privacy · ${b.name}`, description: `How ${b.name} looks after your information`, ...(b.phoneNumber && b.stage === 'live' ? {} : { robots: { index: false } }) } : { robots: { index: false } };
 }
 
 /** Public: no login, and nothing on it that is not already public. */
 export default async function PrivacyPage({ params }: Props) {
   const b = await load((await params).businessSlug);
   if (!b) notFound();
-  const sections = privacyNotice(b, (await getCompany(await getDb())).name);
+  const db = await getDb();
+  const sections = privacyNotice(b, (await getCompany(db)).name, await callBacksAllowed(db, b));
   return (
     <main className="notice">
       <h1>How {b.name} looks after your information</h1>

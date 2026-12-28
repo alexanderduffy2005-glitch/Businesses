@@ -3,7 +3,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { createTestDb } from '@/test/db';
 import { seedSalon, addBooking } from '@/test/fixtures';
-import { bookings, businesses, callbacks, calls, messages, staff } from '@/db/schema';
+import { bookings, businesses, callbacks, calls, company, messages, staff } from '@/db/schema';
 import { BasicJobSheetWriter } from '@/core/voice/job-sheet';
 import { getPayments } from '@/core/billing/payments';
 import { runTick } from '@/core/notify/tick';
@@ -42,6 +42,7 @@ async function world() {
   const s = await seedSalon(db);
   await db.update(businesses).set({ phoneNumber: NUMBER, notifyMobile: '+447700900001', notifyEmail: 'owner@example.com' }).where(eq(businesses.id, s.biz.id));
   await db.update(staff).set({ mobile: '+447700900002', email: 'sarah@example.com', sendJobSheets: true }).where(eq(staff.id, s.sarah.id));
+  await db.insert(company).values({ id: 1, callBacksAgreedOn: '2027-01-01' });
   return { db, s };
 }
 type World = Awaited<ReturnType<typeof world>>;

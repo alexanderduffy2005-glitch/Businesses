@@ -1,13 +1,10 @@
 'use server';
-import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { getDb } from '@/db';
 import { getSessionUser, requireFounder } from '@/lib/session';
 import {
   createBusiness, updateBusiness, upsertService, upsertStaff, setOpeningHours, addClosure, removeClosure, setFaqs, createUser, removeUser, setUserRole, setPhonePaused,
-  ValidationError,
 } from '@/core/setup';
-import { ForbiddenError, NotFoundError } from '@/core/errors';
 import { localDateTime, addDays } from '@/core/time';
 import { updateCompany } from '@/core/billing/company';
 import { getPayments } from '@/core/billing/payments';
@@ -15,26 +12,12 @@ import { endPlan, sendPaymentLink, setPlan } from '@/core/billing/plans';
 import { playPayment } from '@/core/billing/test-payments';
 import { closeBusiness, reopenBusiness } from '@/core/privacy/closing';
 import { parseGoLiveForm, parsePrivacyForm, parsePlanForm, parseNotificationsForm, parseServiceForm, parseStaffForm, hoursFrom, parseCallerQuestions } from './settings-forms';
+import { run, type FormState } from './run-action';
 
-export type FormState = { ok: boolean; message: string } | null;
+export type { FormState };
 
 const str = (f: FormData, k: string) => String(f.get(k) ?? '').trim();
 const int = (f: FormData, k: string) => Number.parseInt(str(f, k) || '0', 10);
-
-async function run(fn: () => Promise<unknown>, done = 'Saved'): Promise<FormState> {
-  try {
-    await fn();
-    revalidatePath('/', 'layout');
-    return { ok: true, message: done };
-  } catch (e) {
-    if (e instanceof ValidationError) return { ok: false, message: e.message };
-    if (e instanceof ForbiddenError) return { ok: false, message: e.message === 'Not allowed' ? "You don't have permission to change this." : e.message };
-    if (e instanceof NotFoundError) return { ok: false, message: 'That item no longer exists.' };
-    const msg = e instanceof Error ? e.message : '';
-    if (/unique|duplicate/i.test(msg)) return { ok: false, message: 'That already exists.' };
-    throw e;
-  }
-}
 
 export async function createBusinessAction(_: FormState, f: FormData): Promise<FormState> {
   const user = await getSessionUser();
@@ -177,5 +160,5 @@ export async function pretendPaymentAction(businessId: string, what: 'paid' | 'f
 
 export async function saveCompanyAction(_: FormState, f: FormData): Promise<FormState> {
   const user = await getSessionUser();
-  return run(async () => updateCompany(await getDb(), user, { name: str(f, 'name'), vatRegistered: f.get('vatRegistered') === 'on' }));
+  return run(async () => updateCompany(await getDb(), user, { name: str(f, 'name'), vatRegistered: f.get('vatRegistered') === 'on', callBacksAgreedOn: str(f, 'callBacksAgreedOn') || null }));
 }

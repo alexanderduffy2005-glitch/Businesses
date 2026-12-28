@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { breakRow, createTestDb } from '@/test/db';
 import { seedSalon, addCall } from '@/test/fixtures';
-import { businesses, callbacks, calls, inboxItems, openingHours, outbox, type JobSheet } from '@/db/schema';
+import { approvedContacts, businesses, callbacks, calls, company, inboxItems, openingHours, outbox, type JobSheet } from '@/db/schema';
 import type { Db } from '@/db/client';
 import { startCall, endCall } from '../voice/call-lifecycle';
 import { BasicJobSheetWriter, summariseCall } from '../voice/job-sheet';
@@ -22,6 +22,7 @@ beforeEach(async () => {
   db = await createTestDb();
   s = await seedSalon(db);
   await db.update(businesses).set({ phoneNumber: LINE }).where(eq(businesses.id, s.biz.id));
+  await db.insert(company).values({ id: 1, callBacksAgreedOn: '2027-01-01' });
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 
@@ -275,5 +276,41 @@ describe('while the phone line is stopped', () => {
     expect(await start(new FakeDialler(), plus(MON10, 10))).toBe(0);
     expect((await rows())[0]).toMatchObject({ status: 'cancelled', reason: 'The business has closed' });
     expect(await db.select().from(inboxItems)).toHaveLength(0);
+  });
+});
+
+describe('whether we may ring anyone', () => {
+  const inbox = () => db.select().from(inboxItems);
+  const PLEASE = 'They hung up before getting help. Please ring them back on 07700 900999.';
+
+  it('a live business may not until a date is recorded: the owner is asked to, once', async () => {
+    await db.update(company).set({ callBacksAgreedOn: null });
+    expect(await queueFor(MON10)).toBeNull();
+    expect(await queueFor(plus(MON10, 5))).toBeNull();
+    expect(await rows()).toEqual([]);
+    expect(await inbox()).toMatchObject([{ kind: 'callback', body: PLEASE }]);
+  });
+  it('taking the date away stops call-backs already waiting', async () => {
+    await queueFor(MON10);
+    await db.update(company).set({ callBacksAgreedOn: null });
+    const d = new FakeDialler();
+    expect(await start(d, plus(MON10, 8))).toBe(0);
+    expect(d.dialled).toEqual([]);
+    expect(await rows()).toMatchObject([{ status: 'cancelled', reason: 'Ringing people back is switched off' }]);
+    expect(await inbox()).toHaveLength(1);
+  });
+  it('a practice business may, but only people on the approved list when it rings', async () => {
+    await db.update(company).set({ callBacksAgreedOn: null });
+    await db.update(businesses).set({ stage: 'practice' });
+    await db.insert(approvedContacts).values({ name: 'Alex', mobile: CALLER });
+    await queueFor(MON10);
+    await db.delete(approvedContacts);
+    const d = new FakeDialler();
+    expect(await start(d, plus(MON10, 8))).toBe(0);
+    expect(await rows()).toMatchObject([{ status: 'cancelled', reason: 'Practice: not rung' }]);
+    expect(await inbox()).toEqual([]);
+    await db.insert(approvedContacts).values({ name: 'Alex', mobile: CALLER });
+    await queueFor(plus(MON10, 20));
+    expect(await start(d, plus(MON10, 28))).toBe(1);
   });
 });

@@ -5,6 +5,7 @@ import type { Db } from '@/db/client';
 import { bookings, businesses, callbacks, messages, staff, type Callback, type Message } from '@/db/schema';
 import { can, resolveBusinessId, type SessionUser } from '../access';
 import { displayPhone, isUkMobile } from '../phone';
+import { PRACTICE_REASON } from '../stage';
 import type { MessageKind } from './types';
 
 export type MessageView = { id: string; label: string; status: string; at: Date; reason: string | null; text: string | null };
@@ -36,7 +37,7 @@ export async function bookingMessages(db: Db, user: SessionUser, businessId: str
   const seesAll = can(user, 'viewCalls');
   return rows.map(({ m, staffName }) => ({
     id: m.id, label: messageLabel(m, staffName), status: STATUSES[m.status], at: m.sentAt ?? m.dueAt,
-    reason: m.status === 'skipped' || m.status === 'failed' ? m.error : null,
+    reason: (m.status === 'skipped' || m.status === 'failed') && (seesAll || m.error !== PRACTICE_REASON) ? m.error : null,
     text: seesAll || m.audience === 'client' ? m.text : null,
   }));
 }
@@ -49,8 +50,8 @@ export function clientNotice(c: { name: string; phone: string; email: string | n
 }
 
 const NEWEST = 100;
-/** Everything that would have been sent, for the founder. */
-export async function testOutbox(db: Db, q: { businessId?: string }): Promise<{
+/** The newest messages and call-backs, real or pretend, for the founder. */
+export async function newestMessages(db: Db, q: { businessId?: string }): Promise<{
   messages: (Message & { businessName: string })[]; callbacks: (Callback & { businessName: string })[];
 }> {
   if (q.businessId && !z.string().uuid().safeParse(q.businessId).success) return { messages: [], callbacks: [] };

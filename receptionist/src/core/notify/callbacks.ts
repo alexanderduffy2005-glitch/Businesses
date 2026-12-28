@@ -1,11 +1,12 @@
 /** Rings back people who hung up before getting help: once, in opening hours, and only if they still need it. */
-import { and, asc, eq, gt, inArray, lt, lte } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNull, lt, lte } from 'drizzle-orm';
 import { each, read, type Now } from '../run';
 import type { Db } from '@/db/client';
 import { businesses, callbacks, calls, inboxItems, type Callback, type CallRow } from '@/db/schema';
 import { isOpenAt, loadOpening, nextOpenTime } from '../opening';
 import { displayPhone, isUkMobile } from '../phone';
 import { getSettings } from '../settings';
+import { callBacksAllowed, mayReach } from '../stage';
 import { buildAssistant } from '../voice/agent-config';
 import type { Dialler } from './types';
 
@@ -31,12 +32,18 @@ export async function queueCallback(tx: Db, call: CallRow, now: Date): Promise<C
   const phone = call.fromNumber;
   if (call.direction !== 'inbound' || call.outcome !== 'abandoned' || call.endedReason !== 'customer-ended-call') return null;
   if (call.jobSheet?.resolved !== false || !canRing(phone)) return null;
-  const [biz] = await tx.select({ on: businesses.callBackHangUps, line: businesses.phoneNumber, paused: businesses.phonePausedAt, closed: businesses.closedAt }).from(businesses).where(eq(businesses.id, call.businessId));
+  const [biz] = await tx.select({ stage: businesses.stage, on: businesses.callBackHangUps, line: businesses.phoneNumber, paused: businesses.phonePausedAt, closed: businesses.closedAt }).from(businesses).where(eq(businesses.id, call.businessId));
   if (!biz?.on || biz.paused || biz.closed || phone === biz.line) return null;
   const [waiting] = await tx.select({ id: callbacks.id }).from(callbacks).where(and(
     eq(callbacks.businessId, call.businessId), eq(callbacks.phone, phone), inArray(callbacks.status, ['queued', 'dialling']),
   )).limit(1);
   if (waiting || await rungToday(tx, { businessId: call.businessId, phone }, now)) return null;
+  if (!(await callBacksAllowed(tx, biz))) {
+    const body = `They hung up before getting help. Please ring them back on ${displayPhone(phone)}.`;
+    const [asked] = await tx.select({ id: inboxItems.id }).from(inboxItems).where(and(eq(inboxItems.businessId, call.businessId), eq(inboxItems.body, body), isNull(inboxItems.doneAt))).limit(1);
+    if (!asked) await tx.insert(inboxItems).values({ businessId: call.businessId, callId: call.id, clientId: call.clientId, kind: 'callback', body });
+    return null;
+  }
   const ended = endOf(call);
   const dueAt = nextOpenTime(await loadOpening(tx, call.businessId), plus(ended, WAIT_MS), plus(ended, LATEST_MS));
   if (!dueAt) return null;
@@ -76,6 +83,8 @@ async function claim(db: Db, id: string, now: Date): Promise<{ cb: Callback; cal
     const since = await sinceThen(tx, cb, call);
     if (since === 'helped') return cancel('They rang again', false);
     if (await rungToday(tx, cb, now)) return cancel('Already rung back', false);
+    if (!(await callBacksAllowed(tx, biz))) return cancel('Ringing people back is switched off', true);
+    if (!(await mayReach(tx, biz, cb.phone))) return cancel('Practice: not rung', false);
     if (biz.phonePausedAt) return cancel('Phone line paused', true);
     if (!biz.phoneNumber) return cancel('No phone number set', true);
     const latest = plus(endOf(call), LATEST_MS);

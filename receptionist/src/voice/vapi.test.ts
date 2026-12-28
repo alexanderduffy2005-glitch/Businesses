@@ -3,10 +3,10 @@ import { eq } from 'drizzle-orm';
 import { createTestDb } from '@/test/db';
 import { findText } from '@/test/find-text';
 import { seedSalon } from '@/test/fixtures';
-import { bookings, businesses, calls, clients, inboxItems, invoices } from '@/db/schema';
+import { approvedContacts, bookings, businesses, calls, clients, inboxItems, invoices } from '@/db/schema';
 import { BasicJobSheetWriter } from '@/core/voice/job-sheet';
 import type { RecordingStore } from '@/core/voice/recordings';
-import { PAUSED_MESSAGE, parseVapi, checkSecret, handleVoice } from './vapi';
+import { PAUSED_MESSAGE, PRACTICE_MESSAGE, parseVapi, checkSecret, handleVoice } from './vapi';
 import { fakeStore } from '@/test/store';
 
 const NUMBER = '+441632960001';
@@ -198,5 +198,38 @@ describe('real phone calls', () => {
     at.now = new Date('2027-01-04T08:12:00Z');
     expect((await ask('b')).result).toContain(END);
     expect((await ask('c', 'book')).error).toContain(END);
+  });
+});
+
+describe('a practice line', () => {
+  async function practice() {
+    const x = await handleSetup();
+    await x.db.update(businesses).set({ stage: 'practice', usualNumber: '+442079460000' });
+    await x.db.insert(approvedContacts).values([{ name: 'Alex', mobile: '+447700900123' }, { name: 'Shop', mobile: '+442079460000' }]);
+    const ask = async (number?: string) => (await x.post({ type: 'assistant-request', call, phoneNumber: { number: NUMBER }, ...(number ? { customer: { number } } : {}) })).json();
+    return { ...x, ask };
+  }
+
+  it('a stranger hears a polite message, and nothing is kept about them', async () => {
+    const { db, ask, post } = await practice();
+    expect(await ask('+447700900999')).toEqual({ error: PRACTICE_MESSAGE });
+    expect(await ask()).toEqual({ error: PRACTICE_MESSAGE }); // hidden
+    expect(await ask('+442079460000')).toEqual({ error: PRACTICE_MESSAGE }); // forwarded: could be anyone
+    await post({ type: 'end-of-call-report', ...base, endedReason: 'x', endedAt: '2027-01-04T08:02:00.000Z', artifact: { messages: [] } });
+    expect(await db.select().from(calls)).toEqual([]);
+  });
+
+  it('someone approved gets the agent, and a call already open carries on', async () => {
+    const { db, ask, post } = await practice();
+    expect((await ask('07700 900123')).assistant.firstMessage).toContain('thanks for calling');
+    await db.delete(approvedContacts);
+    const r = await (await post({ type: 'tool-calls', ...base, customer: { number: '+447700900123' }, toolCallList: [{ id: 'a', function: { name: 'list_services', arguments: '{}' } }] })).json();
+    expect(r.results[0].result).toBeTruthy();
+  });
+
+  it('a paused one still says it is paused', async () => {
+    const { db, ask } = await practice();
+    await db.update(businesses).set({ phonePausedAt: new Date() });
+    expect(await ask('+447700900123')).toEqual({ error: PAUSED_MESSAGE });
   });
 });

@@ -1,7 +1,7 @@
 /** What the billing screens show. */
 import { and, asc, desc, eq, gt, gte, isNotNull, isNull, lt, sql } from 'drizzle-orm';
 import type { Db } from '@/db/client';
-import { billingPeriods, businesses, calls, invoices, type BillingPeriod, type Invoice, type Subscription } from '@/db/schema';
+import { billingPeriods, businesses, calls, invoices, type BillingPeriod, type Business, type Invoice, type Subscription } from '@/db/schema';
 import { can, resolveBusinessId, type SessionUser } from '../access';
 import { ForbiddenError } from '../errors';
 import { TIMEZONE } from '../availability';
@@ -95,7 +95,7 @@ export async function callCosts(db: Db, month: Span): Promise<Map<string, CallCo
 }
 
 export type BillingRow = {
-  id: string; name: string; slug: string; phoneNumber: string | null; plan: string | null; used: number; included: number | null; status: PayStatus; paused: boolean; closed: boolean;
+  id: string; name: string; slug: string; stage: Business['stage']; phoneNumber: string | null; plan: string | null; used: number; included: number | null; status: PayStatus; paused: boolean; closed: boolean;
   /** This calendar month. Null when no call has cost anything. */
   cost: CallCost | null;
 };
@@ -108,7 +108,7 @@ export async function billingOverview(db: Db, now: Date): Promise<BillingRow[]> 
   for (const b of await db.select().from(businesses).orderBy(asc(businesses.name))) {
     const { sub, period, status, used } = await stateOf(db, b.id, now);
     rows.push({
-      id: b.id, name: b.name, slug: b.slug, phoneNumber: b.phoneNumber, plan: running(sub) ? planLine(sub, vat) : null,
+      id: b.id, name: b.name, slug: b.slug, stage: b.stage, phoneNumber: b.phoneNumber, plan: running(sub) ? planLine(sub, vat) : null,
       used, included: period?.includedMinutes ?? null, status, paused: !!b.phonePausedAt, closed: !!b.closedAt, cost: costs.get(b.id) ?? null,
     });
   }

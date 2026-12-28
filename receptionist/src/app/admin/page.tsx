@@ -18,7 +18,7 @@ export default async function AdminHome() {
         <tbody>
           {list.map((b) => (
             <tr key={b.id}>
-              <td><Link href={`/admin/${b.id}`}>{b.name}</Link></td>
+              <td><Link href={`/admin/${b.id}`}>{b.name}</Link> <span className={b.stage === 'live' ? 'tag ai' : 'tag'}>{b.stage === 'live' ? 'Live' : 'Practice'}</span></td>
               <td>{b.phoneNumber ? displayPhone(b.phoneNumber) : <span className="muted">Not set up</span>}{b.closed ? ' · closed' : b.paused ? ' · paused' : ''}</td>
               <td>{b.plan ?? <span className="muted">None</span>}</td>
               <td>{b.included === null ? b.used : `${b.used} of ${b.included}`}</td>

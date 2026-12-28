@@ -28,11 +28,11 @@ const mobile = z.string().trim().nullable().transform((v, ctx) => {
   ctx.addIssue({ code: 'custom', message: 'Enter a UK mobile number, starting 07' });
   return z.NEVER;
 });
-const email = z.string().trim().toLowerCase().max(200).nullable().transform((v) => v || null)
+export const email = z.string().trim().toLowerCase().max(200).nullable().transform((v) => v || null)
   .pipe(z.string().email('Enter a valid email').nullable());
 
 /** "2027-01-04"; blank means not done yet. */
-const day = z.string().trim().nullable().transform((v) => v || null).refine((v) => v === null || isRealDate(v), 'Enter a real date');
+export const day = z.string().trim().nullable().transform((v) => v || null).refine((v) => v === null || isRealDate(v), 'Enter a real date');
 
 export function parse<T>(schema: z.ZodType<T>, value: unknown): T {
   const r = schema.safeParse(value);

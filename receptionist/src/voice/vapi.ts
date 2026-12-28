@@ -100,6 +100,8 @@ export type VoiceDeps = {
 
 /** Read out to callers while the line is stopped. */
 export const PAUSED_MESSAGE = "Sorry, we can't take your call right now. Please try again later.";
+/** Read out to strangers who ring a line that is only for practice. */
+export const PRACTICE_MESSAGE = "Hello. This is a practice line and isn't taking calls yet. Goodbye.";
 const NOT_SET_UP = 'This number is not set up.';
 /** Calls are cut off after 15 minutes, so from here the agent is told to finish. */
 const WIND_UP_MS = 12 * 60_000;
@@ -123,7 +125,10 @@ export async function handleVoice(req: Request, deps: VoiceDeps): Promise<Respon
 
   if (e.type === 'assistant-request') {
     const active = await startCall(db, e.start);
-    if (!active) return json({ error: (await phoneLineState(db, e.start.toNumber)) === 'stopped' ? PAUSED_MESSAGE : NOT_SET_UP });
+    if (!active) {
+      const state = await phoneLineState(db, e.start.toNumber);
+      return json({ error: state === 'stopped' ? PAUSED_MESSAGE : state === 'practice' ? PRACTICE_MESSAGE : NOT_SET_UP });
+    }
     const base = (process.env.PUBLIC_BASE_URL ?? '').replace(/\/$/, '');
     const assistant = buildAssistant(await getSettings(db, active.businessId), deps.now(), {
       serverUrl: `${base}/api/voice/vapi`, secret: secret!, model: voiceModel(),

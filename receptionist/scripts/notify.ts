@@ -1,4 +1,4 @@
-// Sends whatever is due: texts, emails, reminders, reports and call-backs. In this version everything goes to the Test outbox.
+// Sends whatever is due: texts, emails, reminders, reports and call-backs. Nothing is really sent unless MESSAGING_MODE is live.
 // Usage: npm run notify [-- --watch] [-- --url http://localhost:3000]
 //   --watch  keep running, once a minute
 //   --url    ask a running copy of the app to do it (needs NOTIFY_SECRET to match the server's)

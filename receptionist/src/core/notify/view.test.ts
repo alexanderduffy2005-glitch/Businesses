@@ -4,7 +4,7 @@ import { seedSalon, addBooking, addCall } from '@/test/fixtures';
 import { callbacks, messages } from '@/db/schema';
 import type { Db } from '@/db/client';
 import type { SessionUser } from '../access';
-import { bookingMessages, clientNotice, testOutbox } from './view';
+import { bookingMessages, clientNotice, newestMessages } from './view';
 
 const at = (s: string) => new Date(s);
 const now = at('2027-01-04T08:00:00Z');
@@ -77,11 +77,17 @@ describe('test outbox', () => {
     await add({ businessId: other.biz.id, bookingId: null, text: 'theirs' });
     const call = await addCall(db, s.biz.id, null);
     await db.insert(callbacks).values({ businessId: s.biz.id, callId: call.id, phone: '+447700900999', dueAt: now });
-    const all = await testOutbox(db, {});
+    const all = await newestMessages(db, {});
     expect(all.messages.map((m) => [m.text, m.businessName])).toEqual([['theirs', 'Salon other'], ['second', 'Salon salon'], ['first', 'Salon salon']]);
     expect(all.callbacks).toHaveLength(1);
-    const one = await testOutbox(db, { businessId: other.biz.id });
+    const one = await newestMessages(db, { businessId: other.biz.id });
     expect([one.messages.length, one.callbacks.length]).toEqual([1, 0]);
-    expect((await testOutbox(db, { businessId: 'nonsense' })).messages).toEqual([]);
+    expect((await newestMessages(db, { businessId: 'nonsense' })).messages).toEqual([]);
   });
+});
+
+it('staff are not told that a business is practising', async () => {
+  await add({ status: 'skipped', error: 'Practice: not sent' });
+  expect((await bookingMessages(db, user('owner'), s.biz.id, bookingId))[0].reason).toBe('Practice: not sent');
+  expect((await bookingMessages(db, user('staff'), s.biz.id, bookingId))[0].reason).toBeNull();
 });
