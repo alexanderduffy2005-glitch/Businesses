@@ -10,7 +10,8 @@ import { formatDay, formatTime, formatDateTime, formatShortDate } from '@/core/t
 
 export type PanelBooking = {
   id: string; businessName: string; source: 'ai' | 'owner';
-  clientName: string; phone: string; email: string | null; address: string | null;
+  /** Null once the client has been deleted. */
+  phone: string | null; clientName: string; email: string | null; address: string | null;
   serviceName: string; staffName: string; startsAt: Date; endsAt: Date;
   clientNotes: string | null; ownerNotes: string | null;
   call: {
@@ -56,7 +57,7 @@ export function BookingPanel({ booking: b, cancel, saveNotes, closeHref, resched
       </div>
       <p style={{ margin: 0 }}>{b.serviceName} · {formatDay(b.startsAt)} {formatTime(b.startsAt)}–{formatTime(b.endsAt)} · with {b.staffName}</p>
       <p className="muted" style={{ margin: 0 }}>
-        <a href={`tel:${b.phone}`}>{displayPhone(b.phone)}</a>
+        {b.phone && <a href={`tel:${b.phone}`}>{displayPhone(b.phone)}</a>}
         {b.email && <> · <a href={`mailto:${b.email}`}>{b.email}</a></>}
         {b.address && <><br />{b.address}</>}
       </p>
@@ -106,7 +107,7 @@ export function BookingPanel({ booking: b, cancel, saveNotes, closeHref, resched
 
       <hr style={{ border: 0, borderTop: '1px solid var(--line)', width: '100%' }} />
       <Messages messages={b.messages} />
-      <p style={{ margin: 0 }}><strong>History:</strong> {history}</p>
+      {b.phone && <p style={{ margin: 0 }}><strong>History:</strong> {history}</p>}
       <label>
         Your notes
         <textarea id={`owner-notes-${b.id}`} rows={3} defaultValue={b.ownerNotes ?? ''}

@@ -1,7 +1,9 @@
 import { notFound } from 'next/navigation';
 import { requireBusiness, orNotFound } from '@/lib/session';
+import { DELETED } from '@/core/clients';
 import { getBooking } from '@/core/tenant';
 import { can } from '@/core/access';
+import { logAccess } from '@/core/privacy/access-log';
 import { bookingMessages, clientNotice } from '@/core/notify/view';
 import { CalendarScreen, readParams, type CalendarParams } from '@/components/calendar/CalendarScreen';
 import { BookingPanel } from '@/components/booking/BookingPanel';
@@ -18,11 +20,12 @@ export default async function BookingPage({ params, searchParams }: Props) {
   const { db, business, user } = await requireBusiness(businessSlug);
   const d = await orNotFound(getBooking(db, business.id, bookingId));
   if (d.booking.status === 'cancelled') notFound();
+  if (d.call && can(user, 'viewCalls')) await logAccess(db, user, business.id, 'call.opened', d.call.id, new Date());
   const { query } = readParams(sp);
   const back = `/b/${business.slug}/calendar?${query}`;
   const booking = {
     id: d.booking.id, businessName: business.name, source: d.booking.source,
-    clientName: d.client.name, phone: d.client.phone, email: d.client.email, address: d.client.address,
+    clientName: d.client.name, phone: d.client.phone === DELETED ? null : d.client.phone, email: d.client.email, address: d.client.address,
     serviceName: d.service.name, staffName: d.staff.name, startsAt: d.booking.startsAt, endsAt: d.booking.endsAt,
     clientNotes: d.booking.clientNotes, ownerNotes: d.booking.ownerNotes,
     call: !can(user, 'viewCalls') || !d.call ? null : { id: d.call.id, startedAt: d.call.startedAt, summary: d.call.summary, transcript: d.call.transcript, hasRecording: !!d.call.recordingPath, durationSeconds: d.call.durationSeconds,

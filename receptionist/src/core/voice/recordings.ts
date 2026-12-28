@@ -73,11 +73,12 @@ export async function retryMissingRecordings(db: Db, store: RecordingStore, fetc
   return n;
 }
 
-/** The recording bytes if this user may hear this call, otherwise null. */
-export async function recordingFor(db: Db, user: SessionUser, callId: string, store: RecordingStore): Promise<Uint8Array | null> {
+/** The recording if this user may hear this call, otherwise null. */
+export async function recordingFor(db: Db, user: SessionUser, callId: string, store: RecordingStore): Promise<{ bytes: Uint8Array; businessId: string } | null> {
   if (!can(user, 'viewCalls') || !/^[0-9a-f-]{36}$/i.test(callId)) return null;
   const [c] = await db.select({ businessId: calls.businessId, recordingPath: calls.recordingPath }).from(calls).where(eq(calls.id, callId));
   if (!c?.recordingPath) return null;
   try { resolveBusinessId(user, c.businessId); } catch (e) { if (e instanceof NotFoundError) return null; throw e; }
-  return store.get(c.recordingPath);
+  const bytes = await store.get(c.recordingPath);
+  return bytes && { bytes, businessId: c.businessId };
 }

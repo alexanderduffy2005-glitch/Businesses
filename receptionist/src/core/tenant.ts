@@ -1,6 +1,7 @@
 import { and, eq, lt, ne, desc, count } from 'drizzle-orm';
 import type { Db } from '@/db/client';
 import { bookings, clients, services, staff, calls, type Booking, type Client, type Service, type Staff, type CallRow } from '@/db/schema';
+import { DELETED } from './clients';
 import { NotFoundError } from './errors';
 
 export type BookingDetail = {
@@ -25,6 +26,8 @@ export async function getBooking(db: Db, businessId: string, bookingId: string, 
     .where(and(eq(bookings.id, bookingId), eq(bookings.businessId, businessId)));
   if (!row) throw new NotFoundError();
 
+  // The deleted client stands in for many people, so has no history of its own.
+  if (row.client.phone === DELETED) return { ...row, previousVisits: 0, lastVisit: null };
   const past = and(
     eq(bookings.businessId, businessId), eq(bookings.clientId, row.client.id),
     eq(bookings.status, 'booked'), lt(bookings.startsAt, now), ne(bookings.id, bookingId),

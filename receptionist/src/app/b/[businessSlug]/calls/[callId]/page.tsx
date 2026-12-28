@@ -3,6 +3,7 @@ import { can } from '@/core/access';
 import Link from 'next/link';
 import { requireBusiness, orNotFound } from '@/lib/session';
 import { getCall, outcomeLabel } from '@/core/calls';
+import { logAccess } from '@/core/privacy/access-log';
 import { formatDateTime } from '@/core/time';
 import { Transcript, duration, ukPhone } from '@/components/calls/CallDetail';
 import { JobSheet } from '@/components/calls/JobSheet';
@@ -12,6 +13,7 @@ export default async function CallPage({ params }: { params: Promise<{ businessS
   const { db, business, user } = await requireBusiness(businessSlug);
   if (!can(user, 'viewCalls')) notFound();
   const c = await orNotFound(getCall(db, business.id, callId));
+  await logAccess(db, user, business.id, 'call.opened', c.id, new Date());
   const base = `/b/${business.slug}`;
   return (
     <div className="stack" style={{ maxWidth: 760 }}>

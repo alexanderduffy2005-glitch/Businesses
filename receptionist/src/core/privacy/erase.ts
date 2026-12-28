@@ -10,6 +10,7 @@ import { DELETED, DELETED_NAME } from '../clients';
 import { ForbiddenError, NotFoundError } from '../errors';
 import { ValidationError } from '../setup';
 import { formatDateTime } from '../time';
+import { logAccess } from './access-log';
 import { recordingKey, type RecordingStore } from '../voice/recordings';
 
 const ON_THE_PHONE = 'They are on the phone now. Try again when the call has ended.';
@@ -127,6 +128,7 @@ export async function eraseClient(db: Db, store: RecordingStore, actor: SessionU
     }
     await tx.delete(clients).where(eq(clients.id, c.id));
   });
+  await logAccess(db, actor, businessId, 'client.deleted', clientId, now);
 }
 
 /** Deletes a caller who never became a client: all their calls, or only this one if they withheld their number. */
@@ -145,4 +147,5 @@ export async function eraseCaller(db: Db, store: RecordingStore, actor: SessionU
   ));
   if (theirs.some((c) => c.status === 'in_progress')) throw new ValidationError(ON_THE_PHONE);
   await eraseCalls(db, store, businessId, theirs.map((c) => c.id), now);
+  await logAccess(db, actor, businessId, 'caller.deleted', callId, now);
 }

@@ -19,6 +19,7 @@ import { sendDue } from '../notify/send';
 import { testSenders } from '../notify/senders';
 import { endCall, startCall } from '../voice/call-lifecycle';
 import { summariseCall, type JobSheetWriter } from '../voice/job-sheet';
+import { getBooking } from '../tenant';
 import { LocalRecordingStore, copyRecording } from '../voice/recordings';
 import { eraseCaller, eraseClient, sameName } from './erase';
 
@@ -156,6 +157,8 @@ describe('deleting a client', () => {
     const all = await db.select().from(clients).where(eq(clients.businessId, s.biz.id));
     expect(all).toMatchObject([{ name: 'Deleted client' }]);
     expect(await searchClients(db, s.biz.id, '')).toEqual([]);
+    const [one] = await db.select().from(bookings);
+    expect(await getBooking(db, s.biz.id, one.id, NOW)).toMatchObject({ previousVisits: 0, lastVisit: null });
     await expect(eraseClient(db, store, owner, s.biz.id, all[0].id, 'Deleted client', NOW)).rejects.toBeInstanceOf(NotFoundError);
   });
 

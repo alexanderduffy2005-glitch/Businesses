@@ -3,6 +3,7 @@ import { requireBusiness, orNotFound } from '@/lib/session';
 import { getClientDetail } from '@/core/clients';
 import { outcomeLabel } from '@/core/calls';
 import { can } from '@/core/access';
+import { logAccess } from '@/core/privacy/access-log';
 import { ActionForm } from '@/components/ActionForm';
 import { saveClientEmailAction } from '../../calendar/actions';
 import { formatDateTime } from '@/core/time';
@@ -15,6 +16,7 @@ export default async function ClientPage({ params }: { params: Promise<{ busines
   const d = await orNotFound(getClientDetail(db, business.id, clientId));
   const base = `/b/${business.slug}`;
   const now = new Date();
+  await logAccess(db, user, business.id, 'client.opened', d.client.id, now);
   return (
     <div className="stack" style={{ maxWidth: 820 }}>
       <Link href={`${base}/clients`}>← Clients</Link>
