@@ -3,7 +3,9 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { requireBusiness } from '@/lib/session';
 import { cancelBooking, rescheduleBooking, saveOwnerNotes, createBooking, findSlots } from '@/core/bookings';
-import { findOrCreateClient, InvalidPhoneError } from '@/core/clients';
+import { findOrCreateClient, setClientEmail, InvalidPhoneError } from '@/core/clients';
+import { ValidationError } from '@/core/setup';
+import type { FormState } from '@/lib/settings-actions';
 import { localDateTime, addDays, formatTime } from '@/core/time';
 import type { NewBookingInput, CreateResult } from '@/components/booking/NewBookingForm';
 import type { PickerSlot } from '@/components/booking/SlotPicker';
@@ -34,6 +36,18 @@ export async function rescheduleBookingAction(slug: string, bookingId: string, s
 export async function saveOwnerNotesAction(slug: string, bookingId: string, notes: string): Promise<void> {
   const { db, business } = await requireBusiness(slug);
   await saveOwnerNotes(db, business.id, bookingId, notes);
+}
+
+export async function saveClientEmailAction(slug: string, clientId: string, _: FormState, f: FormData): Promise<FormState> {
+  const { db, business } = await requireBusiness(slug);
+  try {
+    await setClientEmail(db, business.id, clientId, String(f.get('email') ?? ''));
+  } catch (e) {
+    if (e instanceof ValidationError) return { ok: false, message: e.message };
+    throw e;
+  }
+  revalidatePath(`/b/${slug}`, 'layout');
+  return { ok: true, message: 'Saved' };
 }
 
 /** Free times for the owner on one day (no notice limits, no result cap). */

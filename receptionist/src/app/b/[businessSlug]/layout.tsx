@@ -3,6 +3,8 @@ import { requireBusiness } from '@/lib/session';
 import { NavLinks } from '@/components/NavLinks';
 import { SignOut } from '@/components/SignOut';
 import { can } from '@/core/access';
+import { lastDay } from '@/core/billing/dates';
+import { deletedOn } from '@/core/privacy/dates';
 
 export default async function BusinessLayout({ children, params }: { children: React.ReactNode; params: Promise<{ businessSlug: string }> }) {
   const { businessSlug } = await params;
@@ -13,6 +15,7 @@ export default async function BusinessLayout({ children, params }: { children: R
     ...(can(user, 'viewCalls') ? [{ href: `${base}/calls`, label: 'Calls' }] : []),
     { href: `${base}/inbox`, label: 'Inbox' },
     { href: `${base}/clients`, label: 'Clients' },
+    ...(can(user, 'viewBilling') ? [{ href: `${base}/billing`, label: 'Billing' }] : []),
     ...(can(user, 'editSettings') ? [{ href: `${base}/settings`, label: 'Settings' }] : []),
   ];
   return (
@@ -26,7 +29,13 @@ export default async function BusinessLayout({ children, params }: { children: R
           <SignOut />
         </div>
       </nav>
-      <main className="main">{children}</main>
+      <main className="main">
+        {business.phonePausedAt && !business.closedAt && <p className="banner" role="status">Your phone line is paused, so callers can&apos;t get through. Please get in touch with us to restart it.</p>}
+        {business.closedAt && (can(user, 'managePersonalData')
+          ? <p className="banner" role="status">This account is closed. Download your data by {lastDay(deletedOn(business.closedAt))}. <a className="btn" href={`/api/export/business/${business.id}`} download>Download your data</a></p>
+          : <p className="banner" role="status">This account is closed.</p>)}
+        {children}
+      </main>
     </div>
   );
 }

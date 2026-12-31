@@ -16,6 +16,7 @@ describe('calls', () => {
     expect(p1.rows).toHaveLength(25);
     expect(p1.rows[0].startedAt.toISOString()).toBe('2027-01-01T09:29:00.000Z');
     expect(p1.rows[0].clientName).toBe('Emma Clarke');
+    expect(p1.rows[0].direction).toBe('inbound');
     expect((await listCalls(db, s.biz.id, { page: 2 })).rows).toHaveLength(5);
     const faq = await listCalls(db, s.biz.id, { outcome: 'faq' });
     expect(faq.total).toBe(10);

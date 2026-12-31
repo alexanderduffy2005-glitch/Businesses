@@ -8,6 +8,55 @@
       "when": 1797614785172,
       "tag": "0000_init",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797772862254,
+      "tag": "0001_voice",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797772862987,
+      "tag": "0002_drop_lead_questions",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797775194682,
+      "tag": "0003_review_fixes",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798419755974,
+      "tag": "0004_notifications",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798422171641,
+      "tag": "0005_review_fixes_notifications",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798426076333,
+      "tag": "0006_billing_privacy",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798467931076,
+      "tag": "0007_go_live",
+      "breakpoints": true
     }
   ]
 }

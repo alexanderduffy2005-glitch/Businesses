@@ -2,16 +2,34 @@ import 'server-only';
 import { redirect, notFound } from 'next/navigation';
 import { eq } from 'drizzle-orm';
 import { auth } from '@/auth';
+import { sessionUser, type SignedIn } from '@/core/login';
 import { getDb } from '@/db';
 import { businesses, type Business } from '@/db/schema';
 import { resolveBusinessId, type SessionUser } from '@/core/access';
 import { NotFoundError } from '@/core/errors';
 
+/** Who is signed in, as the database has them now. */
+async function signedIn(): Promise<SignedIn | null> {
+  const token = (await auth())?.user as { id?: unknown; sv?: unknown } | undefined;
+  return token?.id ? sessionUser(await getDb(), { uid: token.id, sv: token.sv }) : null;
+}
+
+/** For the Security page alone: everywhere else sends someone who still has to set up two-step there first. */
+export async function getAccount(): Promise<SignedIn> {
+  return (await signedIn()) ?? redirect('/login');
+}
+
 export async function getSessionUser(): Promise<SessionUser> {
-  const session = await auth();
-  const u = session?.user as (SessionUser & { name?: string }) | undefined;
-  if (!u?.id || !u.role) redirect('/login');
-  return { id: u.id, role: u.role, businessId: u.businessId ?? null, name: u.name ?? undefined };
+  const { mustSetUpTwoStep, ...user } = await getAccount();
+  if (mustSetUpTwoStep) redirect('/account/security');
+  return user;
+}
+
+/** The signed-in user for an API route, or null. */
+export async function apiUser(): Promise<SessionUser | null> {
+  const u = await signedIn();
+  if (!u || u.mustSetUpTwoStep) return null;
+  return { id: u.id, role: u.role, businessId: u.businessId, name: u.name };
 }
 
 /** The signed-in user and the business named by the URL slug, or a 404 if they may not see it. */

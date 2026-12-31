@@ -1,17 +1,32 @@
 'use client';
+import { displayPhone } from '@/core/phone';
 import { useState, useTransition } from 'react';
 import Link from 'next/link';
-import type { TranscriptLine } from '@/db/schema';
+import type { JobSheet as Sheet, TranscriptLine } from '@/db/schema';
+import { JobSheet, Answers } from '@/components/calls/JobSheet';
+import type { MessageView } from '@/core/notify/view';
+import { Messages } from './Messages';
 import { formatDay, formatTime, formatDateTime, formatShortDate } from '@/core/time';
+import { Recording } from '@/components/calls/Recording';
 
 export type PanelBooking = {
   id: string; businessName: string; source: 'ai' | 'owner';
-  clientName: string; phone: string; email: string | null; address: string | null;
+  /** Null once the client has been deleted. */
+  phone: string | null; clientName: string; email: string | null; address: string | null;
   serviceName: string; staffName: string; startsAt: Date; endsAt: Date;
   clientNotes: string | null; ownerNotes: string | null;
-  call: { id: string; startedAt: Date; summary: string | null; transcript: TranscriptLine[] | null; hasRecording: boolean; durationSeconds: number } | null;
+  call: {
+    id: string; startedAt: Date; summary: string | null; transcript: TranscriptLine[] | null; hasRecording: boolean; durationSeconds: number;
+    jobSheet: Sheet | null; summaryStatus: 'none' | 'pending' | 'done' | 'failed';
+  } | null;
+  /** Answers to the business's caller questions. Like calls, they can hold health details, so only viewCalls users get them. */
+  callerAnswers: Record<string, string>;
   /** True when this viewer may not see call details (staff logins). */
   callHidden?: boolean;
+  /** What has been sent about this booking. */
+  messages: MessageView[];
+  /** How the client will hear about a cancellation. */
+  clientNotice: string;
   previousVisits: number;
   lastVisit: { startsAt: Date; serviceName: string } | null;
 };
@@ -24,7 +39,6 @@ type Props = {
   reschedule?: React.ReactNode;
 };
 
-const ukPhone = (e164: string) => (e164.startsWith('+44') ? `0${e164.slice(3, 7)} ${e164.slice(7)}` : e164);
 const minutes = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
 export function BookingPanel({ booking: b, cancel, saveNotes, closeHref, reschedule }: Props) {
@@ -44,11 +58,14 @@ export function BookingPanel({ booking: b, cancel, saveNotes, closeHref, resched
       </div>
       <p style={{ margin: 0 }}>{b.serviceName} · {formatDay(b.startsAt)} {formatTime(b.startsAt)}–{formatTime(b.endsAt)} · with {b.staffName}</p>
       <p className="muted" style={{ margin: 0 }}>
-        <a href={`tel:${b.phone}`}>{ukPhone(b.phone)}</a>
+        {b.phone && <a href={`tel:${b.phone}`}>{displayPhone(b.phone)}</a>}
         {b.email && <> · <a href={`mailto:${b.email}`}>{b.email}</a></>}
         {b.address && <><br />{b.address}</>}
       </p>
       {b.clientNotes && <p style={{ margin: 0 }}><strong>Caller&apos;s note:</strong> {b.clientNotes}</p>}
+      {!b.callHidden && Object.values(b.callerAnswers).some((v) => v?.trim()) && (
+        <div><strong>Caller’s answers</strong><Answers answers={b.callerAnswers} /></div>
+      )}
 
       <div className="row">
         <button type="button" onClick={() => setShowReschedule((x) => !x)} aria-expanded={showReschedule}>Reschedule</button>
@@ -56,7 +73,7 @@ export function BookingPanel({ booking: b, cancel, saveNotes, closeHref, resched
       </div>
       {confirming && (
         <div className="card" role="alertdialog" aria-label="Confirm cancellation" style={{ borderColor: 'var(--coral)' }}>
-          <p style={{ marginTop: 0 }}>Cancel this booking? The client will be told by text and email.</p>
+          <p style={{ marginTop: 0 }}>Cancel this booking? {b.clientNotice}</p>
           <div className="row">
             <button type="button" className="danger confirm" disabled={pending} onClick={() => start(() => cancel())}>Yes, cancel it</button>
             <button type="button" onClick={() => setConfirming(false)}>Keep it</button>
@@ -70,7 +87,9 @@ export function BookingPanel({ booking: b, cancel, saveNotes, closeHref, resched
         <section className="stack" aria-label="Call summary" style={{ gap: 8 }}>
           <h3 style={{ margin: 0 }}>Call summary</h3>
           <p className="note" style={{ margin: 0 }}>Booked by phone, {formatDateTime(b.call.startedAt)} · {minutes(b.call.durationSeconds)}</p>
-          {b.call.summary && <p style={{ margin: 0 }}>{b.call.summary}</p>}
+          {b.call.jobSheet || b.call.summaryStatus !== 'none'
+            ? <JobSheet sheet={b.call.jobSheet} status={b.call.summaryStatus} />
+            : b.call.summary && <p style={{ margin: 0 }}>{b.call.summary}</p>}
           {b.call.transcript && b.call.transcript.length > 0 && (
             <details>
               <summary>Transcript</summary>
@@ -81,14 +100,15 @@ export function BookingPanel({ booking: b, cancel, saveNotes, closeHref, resched
               </div>
             </details>
           )}
-          {b.call.hasRecording && <audio controls preload="none" src={`/api/recordings/${b.call.id}`} style={{ width: '100%' }} />}
+          {b.call.hasRecording && <Recording callId={b.call.id} />}
         </section>
       ) : b.callHidden ? null : (
         <p className="note" style={{ margin: 0 }}>{b.source === 'owner' ? `Added by ${b.businessName} team` : 'No call recorded for this booking'}</p>
       )}
 
       <hr style={{ border: 0, borderTop: '1px solid var(--line)', width: '100%' }} />
-      <p style={{ margin: 0 }}><strong>History:</strong> {history}</p>
+      <Messages messages={b.messages} />
+      {b.phone && <p style={{ margin: 0 }}><strong>History:</strong> {history}</p>}
       <label>
         Your notes
         <textarea id={`owner-notes-${b.id}`} rows={3} defaultValue={b.ownerNotes ?? ''}

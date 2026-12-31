@@ -23,7 +23,7 @@ export async function getSettings(db: Db, businessId: string) {
     })),
     openingHours: open.map((h) => ({ weekday: h.weekday, opens: hm(h.opens), closes: hm(h.closes) })),
     closures: await db.select().from(closures).where(eq(closures.businessId, businessId)).orderBy(asc(closures.startsAt)),
-    users: await db.select({ id: users.id, name: users.name, email: users.email, role: users.role }).from(users).where(eq(users.businessId, businessId)),
+    users: await db.select({ id: users.id, name: users.name, email: users.email, role: users.role, twoStepOnAt: users.twoStepOnAt }).from(users).where(eq(users.businessId, businessId)),
   };
 }
 export type Settings = Awaited<ReturnType<typeof getSettings>>;

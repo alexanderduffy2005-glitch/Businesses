@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { createTestDb } from '@/test/db';
-import { seedSalon } from '@/test/fixtures';
-import { outbox } from '@/db/schema';
+import { addCall, seedSalon } from '@/test/fixtures';
+import { outbox, staffServices } from '@/db/schema';
 import { createBooking, rescheduleBooking, cancelBooking, findSlots, saveOwnerNotes } from './bookings';
 import { NotFoundError } from './errors';
 import { SlotTakenError, RuleError } from './errors';
@@ -107,5 +107,25 @@ describe('bookings', () => {
     const q = { serviceId: s.cut.id, from: at('10:00'), to: at('10:30'), now, limit: 0 };
     expect(await findSlots(db, s.biz.id, q)).toHaveLength(0);
     expect((await findSlots(db, s.biz.id, { ...q, excludeBookingId: b.id })).map((x) => x.start.toISOString().slice(11, 16))).toEqual(['10:00', '10:15']);
+  });
+
+  it('every change records what the messages need, and when the time was set', async () => {
+    const { db, s, base } = await setup();
+    await db.insert(staffServices).values({ staffId: s.james.id, serviceId: s.cut.id });
+    const call = await addCall(db, s.biz.id, s.emma.id);
+    const b = await createBooking(db, s.biz.id, { ...base, startsAt: at('10:00'), source: 'ai', actor: 'ai', callId: call.id });
+    expect(b.timeSetAt).toEqual(now);
+    const later = new Date('2027-01-04T09:00:00Z');
+    const moved = await rescheduleBooking(db, s.biz.id, b.id, { startsAt: at('12:00'), staffId: s.james.id, actor: 'owner', now: later });
+    expect(moved.timeSetAt).toEqual(later);
+    await cancelBooking(db, s.biz.id, b.id, { actor: 'owner', now: later, callId: call.id });
+    const rows = await db.select().from(outbox);
+    expect(rows.map((r) => r.payload)).toEqual([
+      { bookingId: b.id, callId: call.id, actor: 'ai', startsAt: '2027-01-05T10:00:00.000Z', staffId: s.sarah.id },
+      { bookingId: b.id, callId: null, actor: 'owner', startsAt: '2027-01-05T12:00:00.000Z', staffId: s.james.id,
+        previousStartsAt: '2027-01-05T10:00:00.000Z', previousStaffId: s.sarah.id },
+      { bookingId: b.id, callId: call.id, actor: 'owner', startsAt: '2027-01-05T12:00:00.000Z', staffId: s.james.id },
+    ]);
+    expect(rows.map((r) => r.createdAt)).toEqual([now, later, later]);
   });
 });

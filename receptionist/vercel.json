@@ -1,0 +1,8 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "regions": ["lhr1"],
+  "buildCommand": "npx tsx scripts/release.ts",
+  "schedules": {
+    "every-minute": { "schedule": "* * * * *", "path": "/api/notify" }
+  }
+}
